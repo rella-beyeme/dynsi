@@ -1,0 +1,104 @@
+// =====================================================================
+// Référentiels Dyneff repris de DynMap :
+// - organigramme de novembre 2026 (direction > équipe) ;
+// - organigramme juridique du 09/06/2026 (sociétés du groupe).
+// Deux immatriculations restent vides (illisibles ou douteuses sur le
+// document source) : Boissonnade SAS et France Habitat Tech SAS.
+// =====================================================================
+
+export const ORG: [string, string][] = [
+  ["Direction générale", "Direction générale"],
+  ["Dyneff Espagne", "Dyneff Espagne"],
+  ["natGAS", "natGAS"],
+  ["Commerce", "Direction Commerce"], ["Commerce", "CPA"], ["Commerce", "C2E"], ["Commerce", "Administration Garage"],
+  ["Commerce – Détail", "Direction Détail"], ["Commerce – Détail", "Animation CT"], ["Commerce – Détail", "ADV Détail"],
+  ["Commerce – Détail", "Agence de Bordeaux"], ["Commerce – Détail", "Agence de Bayonne"], ["Commerce – Détail", "Agence de Narbonne"],
+  ["Commerce – Détail", "Agence de Perpignan"], ["Commerce – Détail", "Agence de Carcassonne"], ["Commerce – Détail", "Agence de Lyon"],
+  ["Commerce – Détail", "Agence de Montpellier & Paris"], ["Commerce – Détail", "Agence de Marseille"], ["Commerce – Détail", "Agence de Toulouse"],
+  ["Wholesale", "Direction Wholesale"], ["Wholesale", "Professionnels & Transporteurs"], ["Wholesale", "GMS & Revendeurs"], ["Wholesale", "Dispatch"],
+  ["Marchés", "Marchés"],
+  ["Retail – Stations-service", "Direction Retail"], ["Retail – Stations-service", "Stations autoroutières – Région Nord"],
+  ["Retail – Stations-service", "Stations autoroutières – Région Sud"], ["Retail – Stations-service", "Stations routières"],
+  ["Retail – Stations-service", "Développement commercial Retail"], ["Retail – Stations-service", "Support Retail"], ["Retail – Stations-service", "Cartes"],
+  ["GazElec", "Direction GazElec"], ["GazElec", "Support GazElec"], ["GazElec", "Agence GazElec – Pôle Vente"],
+  ["GazElec", "Agence GazElec – Pôle Ventes Partenaires"], ["GazElec", "Agence GazElec – Pôle Suivi Client"], ["GazElec", "Agence GazElec – Back Office"],
+  ["Filiales de détail", "Direction Filiales de détail"], ["Filiales de détail", "ADV Filiales"], ["Filiales de détail", "Alegri"],
+  ["Filiales de détail", "Aubac"], ["Filiales de détail", "Béziat"], ["Filiales de détail", "Combustibles de Cerdagne"],
+  ["Filiales de détail", "Géraud-Tampier"], ["Filiales de détail", "Combustibles 31"], ["Filiales de détail", "Orceyre"],
+  ["Filiales de détail", "TPDT"], ["Filiales de détail", "TFZ"], ["Filiales de détail", "Boissonnade"], ["Filiales de détail", "Plantier"],
+  ["Filiales de détail", "Recoules"], ["Filiales de détail", "Rossignol"],
+  ["Filiales CVC", "Direction Filiales CVC"], ["Filiales CVC", "Anéo"], ["Filiales CVC", "France Habitat EnR"],
+  ["Filiales CVC", "Global Ethic Delta"], ["Filiales CVC", "Neel Fraisse"], ["Filiales CVC", "Jean & Barthes"],
+  ["Achat", "Direction Achat"], ["Achat", "Achats énergies"], ["Achat", "Back Office Achat"], ["Achat", "Approvisionnements"], ["Achat", "Déclarations"],
+  ["Services Support", "Direction Services Support"], ["Services Support", "Juridique"], ["Services Support", "Communication"],
+  ["Services Support", "Marketing"], ["Services Support", "Web"], ["Services Support", "Ressources humaines"], ["Services Support", "Services généraux"],
+  ["Business Development", "Business Development"],
+  ["DSI", "Direction DSI"], ["DSI", "Développement (DSI)"], ["DSI", "Exploitation"], ["DSI", "Cellule Process & Méthode"], ["DSI", "Cellule Data"],
+  ["Technique HSSE – RSE", "Direction Technique HSSE – RSE"], ["Technique HSSE – RSE", "HSSE – RSE"],
+  ["Technique HSSE – RSE", "Technique – Back Office"], ["Technique HSSE – RSE", "Technique – Maintenance"],
+  ["Direction financière", "Direction financière"], ["Direction financière", "Comptabilité"], ["Direction financière", "Stocks"],
+  ["Direction financière", "Comptabilité bancaire"], ["Direction financière", "Trésorerie Corporate"], ["Direction financière", "Flux stations"],
+  ["Direction financière", "Contrôle de gestion"], ["Direction financière", "Crédit clients"],
+];
+
+/** [nom, immatriculation, pays, % de détention, consolidation] */
+export const COMPANIES: [string, string | null, string, number | null, string][] = [
+  ["Dynergies SAS", "RCS 488 120 478", "France", null, "Holding"],
+  ["Dyneff SAS", "RCS 305 800 997", "France", 100, "Intégration globale"],
+  ["Dyneff Retail SAS", "RCS 483 456 349", "France", 100, "Intégration globale"],
+  ["natGAS France SAS", "RCS 539 986 885", "France", 100, "Intégration globale"],
+  ["Dyneff España", "CIF B-48-503-585", "Espagne", 100, "Intégration globale"],
+  ["Dyneff Trading", "CIF B-55-023-303", "Espagne", 100, "Intégration globale"],
+  ["DPPLN SAS", "RCS 392 587 259", "France", 100, "Intégration globale"],
+  ["TP Distribution Sarl", "RCS 487 475 055", "France", 100, "Intégration globale"],
+  ["Compagnie Parisienne des Asphaltes (CPA)", "RCS 789 034 915", "France", 100, "Intégration globale"],
+  ["Kalandr SAS", "RCS 993 264 654", "France", 80, "Intégration globale"],
+  ["Travaux Forestiers Zaplotny (TFZ)", "RCS 449 668 151", "France", 100, "Intégration globale"],
+  ["Orceyre SAS", "RCS 493 415 095", "France", 100, "Intégration globale"],
+  ["Aubac SAS", "RCS 388 955 130", "France", 100, "Intégration globale"],
+  ["Boissonnade SAS", null, "France", 100, "Intégration globale"],
+  ["ABC Carburants SAS", "RCS 453 346 009", "France", 100, "Intégration globale"],
+  ["Combustibles de Cerdagne SAS", "RCS 833 442 304", "France", 100, "Intégration globale"],
+  ["Géraud Tampier SAS", "RCS 593 536 941", "France", 100, "Intégration globale"],
+  ["Rossignol SAS", "RCS 353 908 593", "France", 100, "Intégration globale"],
+  ["Plantier SAS", "RCS 844 763 490", "France", 100, "Intégration globale"],
+  ["David Recoules SAS", "RCS 323 931 535", "France", 100, "Intégration globale"],
+  ["Alegri SAS", "RCS 429 004 554", "France", 100, "Intégration globale"],
+  ["Combustibles 31 SAS", "RCS 478 283 625", "France", 100, "Intégration globale"],
+  ["Aneo", "RCS 508 250 321", "France", 85, "Intégration globale"],
+  ["Neel Fraisse", "RCS 434 865 291", "France", 100, "Intégration globale"],
+  ["Global'Ethic Delta", null, "France", 100, "Intégration globale"],
+  ["FJB SAS", null, "France", 60, "Intégration globale"],
+  ["Jean & Barthes Entreprise", null, "France", 100, "Intégration globale"],
+  ["France Habitat EnR SAS", "RCS 528 703 648", "France", 100, "Intégration globale"],
+  ["France Habitat Tech SAS", null, "France", 100, "Intégration globale"],
+  ["Dépôts Pétroliers de Fos", "RCS 637 180 886", "France", 9.67, "Mise en équivalence"],
+  ["Stockages Pétroliers du Rhône (SPR)", "RCS 419 383 625", "France", 16.65, "Mise en équivalence"],
+  ["EPPLN SAS", "RCS 533 727 004", "France", 50, "Mise en équivalence"],
+  ["Bois Energie des Territoires (BETA)", "RCS 807 975 669", "France", 29.92, "Mise en équivalence"],
+];
+
+export const slug = (s: string) =>
+  s
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/&/g, "et")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 50);
+
+export const dirId = (d: string) => `dir-${slug(d)}`;
+export const teamId = (t: string) => `org-${slug(t)}`;
+export const companyId = (c: string) => `ent-${slug(c)}`;
+
+/** Acteurs de référence (directions, équipes, sociétés), sans dépendance au store. */
+export function orgEntities(now: string) {
+  const out: any[] = [];
+  const dirs = [...new Set(ORG.map(([d]) => d))];
+  for (const d of dirs) out.push({ id: dirId(d), type: "actor", name: d, f: { kind: "Direction" }, createdAt: now, updatedAt: now, source: "import" });
+  for (const [d, t] of ORG) if (t !== d) out.push({ id: teamId(t), type: "actor", name: t, f: { kind: "Équipe", parent: dirId(d) }, createdAt: now, updatedAt: now, source: "import" });
+  for (const [n, reg, country, pct, cons] of COMPANIES)
+    out.push({ id: companyId(n), type: "actor", name: n, f: { kind: "Société du groupe", registration: reg || undefined, country, ownership: pct ?? undefined, consolidation: cons }, createdAt: now, updatedAt: now, source: "import" });
+  return out;
+}

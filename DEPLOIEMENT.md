@@ -1,0 +1,423 @@
+# Déployer DynSI — de GitHub au serveur Ubuntu
+
+Ce guide va du code sur votre poste à DynSI ouvert en HTTPS, en une heure environ.
+Chaque étape se termine par un **contrôle** : ne passez à la suivante que s'il est bon.
+
+| Étape | Où | Durée |
+|---|---|---|
+| 0. Prérequis | — | à vérifier avant |
+| 1. Mettre le code sur GitHub | votre poste | 10 min |
+| 2. Préparer le serveur (Docker, Caddy, pare-feu) | serveur | 15 min |
+| 3. Récupérer le code sur le serveur | serveur + GitHub | 5 min |
+| 4. Configurer `.env` | serveur | 5 min |
+| 5. Brancher la connexion (Active Directory et/ou Entra ID) | AD / portail Entra | 10 min |
+| 6. Construire et démarrer | serveur | 5 min |
+| 7. HTTPS avec Caddy | serveur | 5 min |
+| 8. Premier accès et sauvegardes | navigateur + serveur | 5 min |
+
+Dans les commandes, remplacez ce qui est entre `<…>` :
+`<compte>` = votre compte ou organisation GitHub, `dynsi.dyneff.fr` = le nom choisi pour l'application.
+
+---
+
+## 0. Prérequis
+
+- **Serveur** : Ubuntu Server 22.04, 24.04 ou 26.04 LTS (64 bits), 2 vCPU, **4 Go de RAM** (la construction du front en a besoin), 20 Go de disque, un compte avec `sudo`.
+- **Nom DNS** : `dynsi.dyneff.fr` doit pointer vers l'adresse IP du serveur (DNS interne ou public).
+- **Flux sortants autorisés depuis le serveur** :
+  - `github.com` (port 22 pour SSH, ou 443) ;
+  - `download.docker.com`, `registry-1.docker.io`, `auth.docker.io`, `production.cloudflare.docker.com` (images Docker) ;
+  - `registry.npmjs.org` (dépendances, pendant la construction) ;
+  - `dl.cloudsmith.io` (installation de Caddy) ;
+  - `login.microsoftonline.com` si vous utilisez Entra ID ;
+  - le contrôleur de domaine sur le **port 636** si vous utilisez l'AD.
+- **Pour la connexion**, au moins l'un des deux :
+  - *Active Directory* : un compte de service en lecture et le certificat de l'autorité interne (étape 5A). C'est **le plus rapide** si le compte existe déjà ;
+  - *Entra ID* : un compte autorisé à créer une inscription d'application dans le portail Entra (étape 5B).
+
+> Sans nom DNS ni HTTPS, vous pouvez quand même faire un **test rapide en HTTP** avec l'AD : voir l'encadré de l'étape 4.
+
+---
+
+## 1. Mettre le code sur GitHub (depuis votre poste)
+
+### 1.1 Créer un dépôt vide
+
+Sur <https://github.com/new> :
+- **Repository name** : `dynsi`
+- **Private** (obligatoire : le dépôt décrit votre SI)
+- Ne cochez **rien** d'autre : pas de README, pas de .gitignore, pas de licence (le dépôt doit être vide).
+
+### 1.2 Pousser le code
+
+Décompressez `dynsi-git.zip`. Il contient déjà un dépôt Git avec un premier commit propre, sans aucun secret.
+Ouvrez un terminal (Git Bash ou PowerShell sous Windows) **dans le dossier `dynsi`**, puis :
+
+```bash
+git status                      # doit afficher : On branch main, nothing to commit
+git remote add origin https://github.com/<compte>/dynsi.git
+git push -u origin main
+```
+
+Sous Windows, une fenêtre de connexion GitHub s'ouvre au premier `push` : connectez-vous dans le navigateur.
+Si Git demande un mot de passe en ligne de commande, utilisez un **jeton** (*Settings → Developer settings → Personal access tokens*), jamais votre mot de passe GitHub.
+
+Pour que les commits portent votre nom (facultatif) :
+
+```bash
+git config user.name "Prénom Nom"
+git config user.email "vous@dyneff.fr"
+git commit --amend --reset-author --no-edit && git push --force-with-lease
+```
+
+**Contrôle** : sur GitHub, le dépôt affiche `README.md`, `DEPLOIEMENT.md`, `backend/`, `frontend/`, `scripts/`… et **aucun** fichier `.env`.
+
+---
+
+## 2. Préparer le serveur Ubuntu
+
+Connectez-vous au serveur en SSH, puis :
+
+### 2.1 Système à jour et fuseau horaire
+
+```bash
+sudo apt update && sudo apt -y upgrade
+sudo timedatectl set-timezone Europe/Paris
+sudo apt -y install git curl openssl
+```
+
+### 2.2 Docker (dépôt officiel)
+
+```bash
+# Clé et dépôt Docker
+sudo apt install -y ca-certificates curl
+sudo install -m 0755 -d /etc/apt/keyrings
+sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+sudo chmod a+r /etc/apt/keyrings/docker.asc
+sudo tee /etc/apt/sources.list.d/docker.sources <<EOF
+Types: deb
+URIs: https://download.docker.com/linux/ubuntu
+Suites: $(. /etc/os-release && echo "${UBUNTU_CODENAME:-$VERSION_CODENAME}")
+Components: stable
+Architectures: $(dpkg --print-architecture)
+Signed-By: /etc/apt/keyrings/docker.asc
+EOF
+sudo apt update
+
+# Installation
+sudo apt install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+
+# Utiliser Docker sans sudo (puis se déconnecter / reconnecter, ou :)
+sudo usermod -aG docker $USER
+newgrp docker
+```
+
+**Contrôle** :
+
+```bash
+docker run --rm hello-world     # affiche « Hello from Docker! »
+docker compose version          # affiche une version 2.x ou plus
+```
+
+> **Proxy d'entreprise ?** Si `hello-world` échoue avec un délai dépassé, Docker doit passer par le proxy :
+> ```bash
+> sudo mkdir -p /etc/systemd/system/docker.service.d
+> sudo tee /etc/systemd/system/docker.service.d/proxy.conf <<EOF
+> [Service]
+> Environment="HTTP_PROXY=http://proxy.dyneff.local:8080"
+> Environment="HTTPS_PROXY=http://proxy.dyneff.local:8080"
+> Environment="NO_PROXY=localhost,127.0.0.1,.dyneff.local"
+> EOF
+> sudo systemctl daemon-reload && sudo systemctl restart docker
+> ```
+> Pour la construction des images (téléchargement npm), ajoutez aussi le proxy dans `~/.docker/config.json` :
+> `{"proxies":{"default":{"httpProxy":"http://proxy.dyneff.local:8080","httpsProxy":"http://proxy.dyneff.local:8080","noProxy":"localhost,127.0.0.1,.dyneff.local"}}}`
+
+### 2.3 Caddy (reverse proxy HTTPS)
+
+```bash
+sudo apt install --yes debian-keyring debian-archive-keyring apt-transport-https curl
+curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | sudo gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' | sudo tee /etc/apt/sources.list.d/caddy-stable.list
+sudo chmod o+r /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+sudo chmod o+r /etc/apt/sources.list.d/caddy-stable.list
+sudo apt update
+sudo apt install caddy
+```
+
+> Si Caddy est **déjà installé** sur ce serveur (ex. VM dynproject), sautez cette étape : vous ajouterez simplement un bloc à son `Caddyfile` existant (étape 7).
+
+### 2.4 Pare-feu
+
+```bash
+sudo ufw allow OpenSSH
+sudo ufw allow 80/tcp
+sudo ufw allow 443/tcp
+sudo ufw enable
+sudo ufw status
+```
+
+Le port de l'application (8083) n'est **pas** ouvert : il n'écoute que sur `127.0.0.1`, derrière Caddy.
+
+---
+
+## 3. Récupérer le code sur le serveur
+
+Le dépôt est privé : le serveur reçoit une **clé de déploiement** en lecture seule, valable pour ce seul dépôt.
+
+```bash
+# 1. Clé SSH dédiée, sans phrase de passe (le serveur doit pouvoir faire « git pull » seul)
+ssh-keygen -t ed25519 -C "dynsi-deploy@$(hostname)" -f ~/.ssh/dynsi_deploy -N ""
+cat ~/.ssh/dynsi_deploy.pub
+```
+
+Copiez la ligne affichée, puis sur GitHub : dépôt `dynsi` → **Settings → Deploy keys → Add deploy key** :
+titre `serveur DynSI`, collez la clé, **ne cochez pas** *Allow write access*.
+
+```bash
+# 2. Raccourci SSH qui utilise cette clé
+cat >> ~/.ssh/config <<'EOF'
+Host github-dynsi
+  HostName github.com
+  User git
+  IdentityFile ~/.ssh/dynsi_deploy
+  IdentitiesOnly yes
+EOF
+chmod 600 ~/.ssh/config
+ssh -T github-dynsi            # répondre « yes » ; message attendu : « successfully authenticated »
+
+# 3. Clonage dans /opt/dynsi
+sudo mkdir -p /opt/dynsi && sudo chown $USER: /opt/dynsi
+git clone github-dynsi:<compte>/dynsi.git /opt/dynsi
+cd /opt/dynsi
+```
+
+> Le port 22 sortant est bloqué ? Utilisez SSH sur le port 443 : ajoutez `Port 443` et remplacez `HostName github.com` par `HostName ssh.github.com` dans le bloc ci-dessus.
+
+**Contrôle** : `ls /opt/dynsi` affiche `DEPLOIEMENT.md  README.md  backend  frontend  scripts …`
+
+---
+
+## 4. Configurer `.env`
+
+```bash
+cd /opt/dynsi
+./scripts/install.sh
+```
+
+Ce premier passage crée `.env` (lisible par vous seul) avec un mot de passe de base et un secret de session **générés au hasard**, puis s'arrête. Ouvrez-le :
+
+```bash
+nano .env
+```
+
+Renseignez au minimum :
+
+| Variable | Valeur |
+|---|---|
+| `PUBLIC_URL` | l'adresse **exacte** tapée dans le navigateur, sans `/` final : `https://dynsi.dyneff.fr` |
+| Connexion | le bloc **Active Directory** (5A) et/ou **Entra ID** (5B) |
+
+Laissez le reste par défaut. En particulier :
+- `SEED_DEMO=false` (sinon chargement de données fictives) ;
+- `DEV_LOGIN=false` (de toute façon refusé en production).
+
+Pour n'utiliser **que** Entra ID, videz `LDAP_URL=`. Pour n'utiliser **que** l'AD, laissez les trois `ENTRA_…` vides.
+
+Enregistrez avec `Ctrl+O`, `Entrée`, puis quittez avec `Ctrl+X`.
+
+> **Test rapide en HTTP, sans DNS ni Caddy** (AD uniquement, à ne pas laisser en place) :
+> ```
+> PUBLIC_URL=http://<IP du serveur>:8083
+> HTTP_BIND=0.0.0.0
+> TRUST_PROXY=1
+> ```
+> puis `sudo ufw allow 8083/tcp`. Une fois Caddy en place, remettez `PUBLIC_URL=https://…`, `HTTP_BIND=127.0.0.1`, `TRUST_PROXY=2`, puis `sudo ufw delete allow 8083/tcp` et `./scripts/install.sh`.
+
+---
+
+## 5. Brancher la connexion
+
+### 5A. Active Directory (LDAPS)
+
+1. **Compte de service** : un utilisateur AD standard, sans droits particuliers (la lecture de l'annuaire suffit), mot de passe qui n'expire pas. Exemple : `svc-dynsi`.
+2. **Groupes** : créez `GG_DynSI_Admin`, `GG_DynSI_Contributeur`, `GG_DynSI_Metier`, `GG_DynSI_Declarant`, `GG_DynSI_Lecteur` ; mettez-vous dans `GG_DynSI_Admin`. Les groupes imbriqués sont pris en compte.
+3. **Certificat de l'autorité interne** (pour vérifier le certificat du contrôleur de domaine). Sur un poste Windows du domaine, dans PowerShell :
+   ```powershell
+   certutil -ca.cert ca-interne.cer
+   ```
+   *(Ou depuis `certlm.msc` → Autorités de certification racines de confiance → l'AC interne → Exporter, format « X.509 encodé en base 64 ».)*
+   Copiez le fichier sur le serveur (ex. `scp ca-interne.cer <utilisateur>@<serveur>:/opt/dynsi/certs/`), puis :
+   ```bash
+   cd /opt/dynsi/certs
+   # .cer binaire (DER) → PEM ; s'il est déjà en base 64, renommez-le simplement en ca-interne.pem
+   openssl x509 -inform der -in ca-interne.cer -out ca-interne.pem 2>/dev/null || cp ca-interne.cer ca-interne.pem
+   chmod 644 ca-interne.pem
+   ```
+4. **Contrôle** depuis le serveur :
+   ```bash
+   openssl s_client -connect dc01.dyneff.local:636 -CAfile /opt/dynsi/certs/ca-interne.pem </dev/null 2>/dev/null | grep "Verify return code"
+   # attendu : Verify return code: 0 (ok)
+   ```
+5. Dans `.env` :
+   ```
+   LDAP_URL=ldaps://dc01.dyneff.local:636
+   LDAP_BASE_DN=DC=dyneff,DC=local
+   LDAP_BIND_DN=CN=svc-dynsi,OU=Comptes de service,DC=dyneff,DC=local
+   LDAP_BIND_PASSWORD=<mot de passe du compte de service>
+   LDAP_DOMAIN=DYNEFF
+   LDAP_GROUP_ADMIN=CN=GG_DynSI_Admin,OU=Groupes,DC=dyneff,DC=local
+   …  (les autres groupes, avec leur DN exact)
+   ```
+   Pour obtenir le DN exact d'un compte ou d'un groupe, dans PowerShell : `(Get-ADGroup GG_DynSI_Admin).DistinguishedName`.
+
+### 5B. Microsoft Entra ID (SSO)
+
+Portail <https://entra.microsoft.com> → **Applications → Inscriptions d'applications → Nouvelle inscription** :
+
+1. Nom `DynSI`, *Comptes dans cet annuaire d'organisation uniquement*.
+   URI de redirection, plateforme **Web** : `https://dynsi.dyneff.fr/auth/entra/callback` (exactement `PUBLIC_URL` + `/auth/entra/callback`).
+2. Page **Vue d'ensemble** : copiez *ID d'application (client)* → `ENTRA_CLIENT_ID`, et *ID de l'annuaire (locataire)* → `ENTRA_TENANT_ID`.
+3. **Certificats et secrets → Nouveau secret client** (24 mois) : copiez la **Valeur** (pas l'ID) → `ENTRA_CLIENT_SECRET`. Notez la date d'expiration dans votre agenda.
+4. **Rôles d'application → Créer un rôle**, cinq fois, *Membres autorisés : Utilisateurs/Groupes* :
+   `DynSI.Admin`, `DynSI.Editor`, `DynSI.Business`, `DynSI.Declarant`, `DynSI.Reader` (nom d'affichage libre, **valeur exacte**).
+5. **Applications d'entreprise → DynSI → Utilisateurs et groupes → Ajouter** : affectez-vous le rôle `DynSI.Admin`, puis les groupes aux autres rôles.
+   Dans **Propriétés**, mettez *Affectation requise* à **Oui** pour réserver l'accès aux personnes affectées.
+
+> Entra ID exige une adresse **https** : il ne fonctionne pas avec le test rapide en HTTP.
+> L'API doit pouvoir joindre `login.microsoftonline.com` **directement** : si le serveur ne sort que par un proxy, commencez par l'AD.
+
+---
+
+## 6. Construire et démarrer
+
+```bash
+cd /opt/dynsi
+./scripts/install.sh
+```
+
+Ce second passage :
+1. contrôle `.env` : secrets, `PUBLIC_URL`, au moins une méthode de connexion, certificat LDAPS présent ;
+2. construit les images, en 3 à 6 minutes la première fois ;
+3. démarre la base, l'API et le front ;
+4. attend que l'application réponde.
+
+**Contrôle** : la dernière ligne indique `✔ DynSI répond sur http://127.0.0.1:8083`, et :
+
+```bash
+docker compose ps        # db, backend et frontend « Up … (healthy) »
+docker compose logs backend | head -20
+# attendu : migrations appliquées, organigramme et référentiel de départ chargés,
+# puis « [DynSI] API sur le port 3001 — Entra ID : oui/non, AD : oui/non »
+```
+
+Les conteneurs redémarrent seuls après un redémarrage du serveur (`restart: unless-stopped`).
+
+---
+
+## 7. HTTPS avec Caddy
+
+```bash
+sudo cp /etc/caddy/Caddyfile /etc/caddy/Caddyfile.origine    # sauvegarde
+sudo nano /etc/caddy/Caddyfile
+```
+
+Collez le bloc correspondant à votre cas (modèles complets dans `deploy/Caddyfile.example`) :
+
+| Cas | Quand | Bloc |
+|---|---|---|
+| **A** | nom public, serveur joignable depuis Internet sur 80/443 | certificat Let's Encrypt automatique |
+| **B** | serveur interne, certificat fourni par la DSI | `tls /etc/caddy/certs/dynsi.crt /etc/caddy/certs/dynsi.key` |
+| **C** | test interne | `tls internal` (alerte navigateur) |
+
+Exemple, cas A :
+
+```caddy
+dynsi.dyneff.fr {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:8083
+}
+```
+
+Si le fichier contenait la page d'exemple par défaut (`:80 { root * /usr/share/caddy … }`), supprimez ce bloc. Puis :
+
+```bash
+caddy validate --config /etc/caddy/Caddyfile
+sudo systemctl reload caddy
+sudo journalctl -u caddy --since "5 min ago" | tail -20     # pas d'erreur de certificat
+```
+
+**Contrôle** : `curl -sI https://dynsi.dyneff.fr | head -1` affiche `HTTP/2 200`.
+
+---
+
+## 8. Premier accès et sauvegardes
+
+1. Ouvrez **https://dynsi.dyneff.fr** et connectez-vous. **La première personne connectée devient administratrice** si aucun administrateur n'existe encore.
+2. Vérifiez **Paramètres → Utilisateurs & droits** et **Journal d'audit** : votre connexion y figure.
+3. Le **Tableau de bord** affiche les 21 fiches « à confirmer » du référentiel de départ.
+4. **Reprendre l'atelier** fait dans la démonstration : *Paramètres → Reprendre un export de la démonstration*, avec le fichier ou le texte exporté depuis la démo.
+5. **Sauvegarde quotidienne à 2 h 30**, avec 14 jours conservés :
+   ```bash
+   cd /opt/dynsi && mkdir -p backups
+   (crontab -l 2>/dev/null; echo "30 2 * * * /opt/dynsi/scripts/backup.sh >> /opt/dynsi/backups/backup.log 2>&1") | crontab -
+   ./scripts/backup.sh       # essai immédiat
+   ```
+   Copiez régulièrement `backups/` **hors du serveur** (partage réseau, sauvegarde de la VM).
+   Gardez aussi une copie de `.env` dans un coffre-fort de mots de passe : sans lui, une sauvegarde de la base ne suffit pas à tout reconstruire.
+
+---
+
+## Mettre à jour
+
+Sur votre poste, après une modification : `git add -A && git commit -m "…" && git push`.
+Sur le serveur :
+
+```bash
+cd /opt/dynsi && ./scripts/update.sh
+```
+
+Le script :
+1. sauvegarde la base ;
+2. récupère le code (`git pull`) ;
+3. reconstruit les images, redémarre et vérifie que l'application répond.
+
+Les évolutions de la base s'appliquent toutes seules au démarrage.
+
+## Commandes utiles
+
+| Besoin | Commande (dans `/opt/dynsi`) |
+|---|---|
+| État + dernières lignes de l'API | `./scripts/status.sh` |
+| Journaux en direct | `docker compose logs -f backend` |
+| Redémarrer après une modification de `.env` | `./scripts/install.sh` |
+| Arrêter / démarrer | `docker compose stop` / `docker compose start` |
+| Sauvegarder maintenant | `./scripts/backup.sh` |
+| Restaurer | `./scripts/restore.sh backups/dynsi_AAAA-MM-JJ_HHMM.dump` |
+| Console SQL | `docker compose exec db psql -U dynsi dynsi` |
+| Place disque Docker | `docker system df` |
+
+## Dépannage
+
+| Symptôme | Cause probable | Solution |
+|---|---|---|
+| « Origine refusée : l'adresse ouverte… ne correspond pas à PUBLIC_URL » | Le navigateur n'utilise pas exactement `PUBLIC_URL` (http au lieu de https, IP au lieu du nom, `/` final) | Corriger `PUBLIC_URL`, puis `./scripts/install.sh` |
+| On revient sans cesse à l'écran de connexion | `PUBLIC_URL` en `https://` mais accès en `http://`, ou `TRUST_PROXY` faux | Accéder par l'adresse https ; `TRUST_PROXY=2` derrière Caddy, `1` sans Caddy |
+| Entra : `AADSTS50011` (redirect URI mismatch) | L'URI de redirection de l'inscription ne correspond pas | Mettre exactement `PUBLIC_URL/auth/entra/callback` |
+| Entra : `AADSTS7000215` (secret invalide) | Secret copié par son ID, ou expiré | Copier la **Valeur** d'un nouveau secret dans `ENTRA_CLIENT_SECRET` |
+| Entra : « accès refusé » après connexion | Aucun rôle d'application affecté | Affecter un rôle `DynSI.*` dans *Applications d'entreprise* (ou `DEFAULT_ROLE=reader`) |
+| AD : « Annuaire AD injoignable » | Nom DNS, port 636 ou certificat | `docker compose exec backend getent hosts dc01.dyneff.local` ; test `openssl s_client` de l'étape 5A ; `certs/ca-interne.pem` présent |
+| AD : identifiants refusés alors qu'ils sont bons | Compte de service ou `LDAP_BASE_DN` incorrects | Vérifier `LDAP_BIND_DN` / `LDAP_BIND_PASSWORD` ; voir `docker compose logs backend` |
+| AD : connexion OK mais « aucun droit » | L'utilisateur n'est dans aucun groupe `GG_DynSI_*` | L'ajouter au groupe (DN exact dans `.env`) |
+| `install.sh` s'arrête sur « Aucune méthode de connexion » | Bloc AD et bloc Entra incomplets | Compléter au moins l'un des deux |
+| Construction bloquée sur `npm ci` ou téléchargement d'image | Accès Internet ou proxy | Voir l'encadré proxy de l'étape 2.2 |
+| Caddy : erreur de certificat Let's Encrypt | Serveur non joignable depuis Internet | Utiliser le cas B (certificat interne) ou C |
+| Caddy : `502 Bad Gateway` | DynSI arrêté ou pas encore prêt | `./scripts/status.sh` |
+| Le port 8083 est déjà pris | Autre application | Changer `HTTP_PORT` dans `.env` **et** dans le `Caddyfile` |
+
+## Sécurité, en bref
+
+- `.env` (droits 600) et `certs/` ne sont jamais versionnés ; aucun mot de passe utilisateur n'est stocké (vérifié par l'AD ou Microsoft).
+- La base n'est joignable que par l'API (réseau Docker interne) ; le front n'écoute que sur `127.0.0.1`, derrière Caddy en HTTPS.
+- Chaque connexion, modification, export, reprise de données et changement de droits est tracé dans le journal d'audit, non modifiable.
+- À faire : renouveler le secret Entra avant son expiration, et tester une restauration une fois par trimestre (`./scripts/restore.sh` sur un serveur de test).

@@ -1,0 +1,63 @@
+# DynSI — PostgreSQL 16 · API Node.js · front React servi par nginx
+# Lancement : docker compose up -d --build   (voir DEPLOIEMENT.md)
+name: dynsi
+
+x-logs: &logs
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "5" }   # journaux limités à 50 Mo par service
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    <<: *logs
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-dynsi}
+      POSTGRES_USER: ${POSTGRES_USER:-dynsi}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD manquant dans .env}
+    volumes:
+      - dynsi_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-dynsi} -d ${POSTGRES_DB:-dynsi}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [internal]
+
+  backend:
+    build: ./backend
+    image: dynsi-backend
+    restart: unless-stopped
+    <<: *logs
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      POSTGRES_HOST: db
+      LDAP_CA_FILE: /certs/ca-interne.pem
+    volumes:
+      - ./certs:/certs:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [internal]
+
+  frontend:
+    build: ./frontend
+    image: dynsi-frontend
+    restart: unless-stopped
+    <<: *logs
+    ports:
+      # 127.0.0.1 : joignable seulement par le reverse proxy HTTPS du serveur (Caddy).
+      # Pour un test sans proxy, mettre HTTP_BIND=0.0.0.0 dans .env (et PUBLIC_URL en http://).
+      - "${HTTP_BIND:-127.0.0.1}:${HTTP_PORT:-8083}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks: [internal]
+
+volumes:
+  dynsi_data:
+
+networks:
+  internal:

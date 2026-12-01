@@ -1,0 +1,97 @@
+// =====================================================================
+// Calculs de la fiche Solution — mêmes règles que DynMap
+// (vue SQL application_metrics), recalculées côté navigateur.
+// =====================================================================
+import type { Alternative, DB, Entity } from "./types";
+
+const n = (v: any) => (v === undefined || v === null || v === "" ? 0 : Number(v) || 0);
+
+/** Coût annuel : abonnement, ou achat amorti + maintenance ; plus les autres coûts. */
+export function annualCost(f: Record<string, any>): number {
+  let base = 0;
+  if (f.costModel === "Abonnement") base = n(f.subscriptionAnnual);
+  else if (f.costModel === "Licence achetée + maintenance") base = n(f.licensePurchase) / (n(f.amortizationYears) || 3) + n(f.maintenanceAnnual);
+  else if (f.costModel === "Développement interne") base = n(f.maintenanceAnnual);
+  return Math.round((base + n(f.otherAnnualCosts)) * 100) / 100;
+}
+export const monthlyCost = (f: Record<string, any>) => Math.round((annualCost(f) / 12) * 100) / 100;
+
+export function realUsers(f: Record<string, any>): number | undefined {
+  const parts = [f.realUsersAdmin, f.realUsersUser, f.realUsersReader].filter((x) => x !== undefined && x !== null && x !== "");
+  return parts.length ? parts.reduce((s, x) => s + n(x), 0) : f.users !== undefined ? n(f.users) : undefined;
+}
+
+export function licenseUsage(f: Record<string, any>): number | undefined {
+  const r = realUsers(f);
+  return n(f.licensesTotal) > 0 && r !== undefined ? Math.round((1000 * r) / n(f.licensesTotal)) / 10 : undefined;
+}
+
+export function costPerRealUser(f: Record<string, any>): number | undefined {
+  const r = realUsers(f);
+  return r && r > 0 ? Math.round((monthlyCost(f) / r) * 100) / 100 : undefined;
+}
+
+/** Date limite de dénonciation = échéance − préavis. */
+export function noticeDeadline(f: Record<string, any>): string | undefined {
+  if (!f.contractEnd) return undefined;
+  const d = new Date(f.contractEnd + "T00:00:00Z");
+  d.setUTCMonth(d.getUTCMonth() - n(f.noticeMonths));
+  return d.toISOString().slice(0, 10);
+}
+
+export const activeAlternatives = (f: Record<string, any>): Alternative[] => (Array.isArray(f.alternatives) ? f.alternatives : []).filter((a: Alternative) => a?.status !== "Écartée");
+
+export function bestExit(f: Record<string, any>): { difficulty?: number; weeks?: number } {
+  const alts = activeAlternatives(f);
+  if (!alts.length) return {};
+  const d = alts.map((a) => a.difficulty).filter((x) => x !== undefined) as number[];
+  const w = alts.map((a) => a.transitionWeeks).filter((x) => x !== undefined) as number[];
+  return { difficulty: d.length ? Math.min(...d) : undefined, weeks: w.length ? Math.min(...w) : undefined };
+}
+
+/** Complétude : les 10 questions de l'expression de besoin DynMap, 10 % chacune. */
+export function completeness(f: Record<string, any>): { score: number; missing: string[] } {
+  const checks: [boolean, string][] = [
+    [!!f.businessPurpose, "à quoi elle sert"],
+    [!!f.ownerService && (f.userServices || []).length > 0, "service propriétaire et services utilisateurs"],
+    [f.costModel === "Gratuit" || annualCost(f) > 0, "coût"],
+    [!!f.costModel, "abonnement ou licence"],
+    [f.licensesTotal !== undefined && realUsers(f) !== undefined, "licences et utilisateurs"],
+    [!!f.outageImpact || !!f.pra, "hébergement et PRA"],
+    [!!f.dependency, "niveau de dépendance"],
+    [f.vendorMonopoly !== undefined, "monopole de l'éditeur"],
+    [activeAlternatives(f).length > 0 || !!f.knownAlternatives, "alternatives"],
+    [!!f.takeover, "reprise possible"],
+  ];
+  return { score: checks.filter((c) => c[0]).length * 10, missing: checks.filter((c) => !c[0]).map((c) => c[1]) };
+}
+
+/** Score de risque de dépendance (0 à 100), pondérations reprises de DynMap. */
+export function riskScore(f: Record<string, any>): number {
+  const alts = activeAlternatives(f);
+  const best = bestExit(f).difficulty ?? 3;
+  let s = { Forte: 30, Moyenne: 15, Faible: 5 }[f.dependency as string] ?? 10;
+  if (f.vendorMonopoly) s += 15;
+  if (!alts.length) s += 10;
+  s += ({ 5: 10, 4: 7, 3: 4 } as Record<number, number>)[best] ?? 0;
+  s += ({ Impossible: 10, Prestataire: 4, Interne: 0, "Les deux": 0 } as Record<string, number>)[f.takeover] ?? 5;
+  if (!f.pra) s += 8;
+  if (f.backup !== true) s += 4;
+  if (f.reversibility !== true && !f.dataExport) s += 5;
+  s += ({ Élevé: 8, Moyen: 3 } as Record<string, number>)[f.vendorRisk] ?? 0;
+  if (f.managedBy === "Service métier" || f.managedBy === "Ne sait pas") s += 5;
+  return Math.min(100, s);
+}
+
+export const isPending = (e?: Entity) => e?.type === "application" && e.f.validation === "À valider";
+
+/** Direction d'un service (l'acteur lui-même s'il est une direction). */
+export function directionOf(db: DB, actorId?: string): Entity | undefined {
+  let a = actorId ? db.entities[actorId] : undefined;
+  let guard = 0;
+  while (a && a.f.kind !== "Direction" && a.f.parent && guard++ < 6) a = db.entities[a.f.parent];
+  return a;
+}
+
+export const euro = (v?: number, digits = 0) =>
+  v === undefined || v === null || Number.isNaN(v) ? "—" : Number(v).toLocaleString("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: digits, minimumFractionDigits: digits });

@@ -1,0 +1,237 @@
+// =====================================================================
+// DynSI — modèle de données
+// ---------------------------------------------------------------------
+// Principe repris de DynDraw (agent.md) : le dessin n'est JAMAIS la
+// base de données. Les objets du SI vivent ici ; les schémas (Studio)
+// ne font que les référencer via customData.refId.
+// Le modèle est volontairement générique (Entity + schéma de champs)
+// pour permettre des champs personnalisés sans migration.
+// =====================================================================
+
+export type EntityType =
+  | "application"
+  | "process"
+  | "infra"
+  | "data"
+  | "flow"
+  | "actor"
+  | "site"
+  | "vendor"
+  | "risk";
+
+export interface Entity {
+  id: string;
+  type: EntityType;
+  name: string;
+  code?: string;
+  description?: string;
+  /** Champs typés décrits dans schema.ts + champs personnalisés */
+  f: Record<string, any>;
+  source?: "manuel" | "import" | "découverte";
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type RelationKind =
+  | "supports" // application → process
+  | "hosted_on" // application|infra → infra
+  | "depends_on" // application → application|infra
+  | "uses_data" // application → data
+  | "located_at" // infra → site
+  | "responsible" // actor → *
+  | "provided_by"; // application|infra → vendor
+
+export interface Relation {
+  id: string;
+  kind: RelationKind;
+  from: string;
+  to: string;
+  role?: string;
+}
+
+export type FieldType =
+  | "text"
+  | "textarea"
+  | "number"
+  | "select"
+  | "multiselect"
+  | "date"
+  | "bool"
+  | "ref"
+  | "refs"
+  | "url"
+  | "money"
+  | "alternatives";
+
+export interface FieldDef {
+  key: string;
+  label: string;
+  type: FieldType;
+  options?: string[];
+  refTypes?: EntityType[];
+  group?: string;
+  list?: boolean;
+  help?: string;
+  custom?: boolean;
+  /** Filtre des objets proposés pour ref/refs : valeurs admises du champ « kind » */
+  kinds?: string[];
+  /** Champ obligatoire à la saisie */
+  required?: boolean;
+  /** Affiché seulement si la condition sur un autre champ est vraie */
+  showIf?: { key: string; in: string[] };
+}
+
+export interface Alternative {
+  name: string;
+  vendor?: string;
+  hosting?: string;
+  annualCost?: number;
+  oneOffCost?: number;
+  transitionWeeks?: number;
+  difficulty?: number; // 1 (simple) à 5 (très difficile)
+  dataMigration?: string;
+  training?: string;
+  pros?: string;
+  cons?: string;
+  status?: "À étudier" | "Retenue" | "Écartée";
+}
+
+export interface Framework {
+  id: string;
+  name: string;
+  version?: string;
+  editable: boolean;
+}
+
+export interface Requirement {
+  id: string;
+  frameworkId: string;
+  ref: string;
+  title: string;
+  description?: string;
+  appliesTo: EntityType[];
+}
+
+export type ComplianceStatus =
+  | "Non évalué"
+  | "Non conforme"
+  | "Partiel"
+  | "Conforme"
+  | "Non applicable";
+
+export interface Assessment {
+  id: string;
+  requirementId: string;
+  entityId: string;
+  status: ComplianceStatus;
+  evidence?: string;
+  assessedAt?: string;
+  assessedBy?: string;
+}
+
+export type DiscoveryStatus = "À qualifier" | "Rapproché" | "Créé" | "Ignoré";
+
+export interface DiscoveryItem {
+  id: string;
+  sourceId: string;
+  kind: "logiciel" | "vm" | "équipement" | "flux" | "traitement-etl";
+  label: string;
+  hostname?: string;
+  ip?: string;
+  port?: number;
+  detail?: string;
+  installs?: number;
+  lastActivity?: string;
+  sourceHost?: string;
+  targetHost?: string;
+  status: DiscoveryStatus;
+  matchedEntityId?: string;
+  firstSeen: string;
+  lastSeen: string;
+  signal?: "shadow-it" | "orpheline" | "obsolète" | "inconnu";
+}
+
+export interface DiscoverySource {
+  id: string;
+  name: string;
+  kind: string;
+  feeds: string;
+  mode: "API" | "Agent" | "Scan" | "Fichier";
+  enabled: boolean;
+  lastRun?: string;
+  note?: string;
+}
+
+export interface VendorAnswer {
+  questionId: string;
+  answer: "Oui" | "Partiel" | "Non" | "—";
+  evidence?: string;
+}
+
+export interface DiagramRevision {
+  n: number;
+  at: string;
+  by: string;
+  comment?: string;
+  status: "Brouillon" | "Validée" | "Archivée" | "Obsolète";
+  elements: any[];
+  linkedIds: string[];
+  sourceRevision?: number;
+}
+
+export interface Diagram {
+  id: string;
+  name: string;
+  description?: string;
+  elements: any[];
+  files?: Record<string, any>;
+  updatedAt: string;
+  updatedBy: string;
+  revisions: DiagramRevision[];
+  /** Vue générée en attente de conversion en éléments Excalidraw (ouverture dans le Studio) */
+  pendingSkeleton?: any[];
+}
+
+export interface SavedView {
+  id: string;
+  name: string;
+  mode: MapMode;
+  focusId?: string;
+  depth?: number;
+  layers: EntityType[];
+  dataId?: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+export type MapMode = "ecosysteme" | "urbanisation" | "flux" | "impact";
+
+export interface AuditEntry {
+  id: string;
+  at: string;
+  by: string;
+  action: "création" | "modification" | "suppression" | "validation" | "import" | "découverte" | "conformité";
+  target: string;
+  targetType?: string;
+  targetId?: string;
+  detail?: string;
+}
+
+export interface DB {
+  version: number;
+  entities: Record<string, Entity>;
+  relations: Relation[];
+  frameworks: Framework[];
+  requirements: Requirement[];
+  assessments: Assessment[];
+  discoverySources: DiscoverySource[];
+  discovery: DiscoveryItem[];
+  vendorAnswers: Record<string, VendorAnswer[]>;
+  diagrams: Diagram[];
+  views: SavedView[];
+  audit: AuditEntry[];
+  customFields: Partial<Record<EntityType, FieldDef[]>>;
+  currentUser: string;
+  /** Mode démonstration : rôle simulé de l'utilisateur courant */
+  demoRole?: "admin" | "editor" | "business" | "declarant" | "reader";
+}

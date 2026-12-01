@@ -1,0 +1,6 @@
+# Fins de ligne Unix partout (indispensable pour les scripts lancés sur Ubuntu)
+* text=auto eol=lf
+*.sh text eol=lf
+*.png binary
+*.woff2 binary
+*.ico binary

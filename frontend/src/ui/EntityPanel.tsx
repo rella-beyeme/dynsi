@@ -1,0 +1,584 @@
+import React, { useMemo, useState } from "react";
+import { useStore } from "../model/store";
+import type { Entity, EntityType, RelationKind } from "../model/types";
+import { RELATIONS, TYPES, fieldsFor, riskScore } from "../model/schema";
+import { Badge, Btn, Crit, EntityLink, EntityPicker, FieldInput, Icon, Tabs, TypeChip, fmtDate, fmtValue, Hint } from "./kit";
+import { computeImpact } from "../model/graph";
+import { go } from "./nav";
+import { helpFor } from "../model/help";
+import { annualCost, bestExit, completeness, costPerRealUser, euro, isPending, licenseUsage, monthlyCost, noticeDeadline, realUsers, riskScore as depScore } from "../model/solution";
+import type { FieldDef } from "../model/types";
+
+const visible = (d: FieldDef, f: Record<string, any>) => !d.showIf || d.showIf.in.includes(f[d.showIf.key]);
+const empty = (v: any) => v === undefined || v === null || v === "" || (Array.isArray(v) && !v.length);
+
+type Tab = "fiche" | "liens" | "flux" | "conformite" | "historique";
+
+export function EntityPanel({ id, onClose, startEditing }: { id: string; onClose: () => void; startEditing?: boolean }) {
+  const db = useStore((s) => s.db);
+  const e = db.entities[id];
+  const [tab, setTab] = useState<Tab>("fiche");
+  const [edit, setEdit] = useState(!!startEditing);
+  const canWrite = useStore((s) => s.canWrite);
+  const canEdit = useStore((s) => s.canEdit);
+  const validate = useStore((s) => s.validateEntity);
+  if (!e)
+    return (
+      <aside className="panel">
+        <div className="panel-h">
+          <span className="muted">Objet supprimé</span>
+          <button className="icon-btn" onClick={onClose}>
+            <Icon name="X" />
+          </button>
+        </div>
+      </aside>
+    );
+  const m = TYPES[e.type];
+  const rels = db.relations.filter((r) => r.from === id || r.to === id).length;
+  const flows = Object.values(db.entities).filter((f) => f.type === "flow" && (f.f.source === id || f.f.target === id || f.f.via === id)).length;
+  const asm = db.assessments.filter((a) => a.entityId === id).length;
+
+  return (
+    <aside className="panel">
+      <div className="panel-h" style={{ borderTop: `3px solid ${m.color}` }}>
+        <div className="grow">
+          <div className="row gap-s">
+            <TypeChip type={e.type} label={e.type === "process" ? e.f.level || m.label : e.type === "infra" ? e.f.kind || m.label : m.label} />
+            {e.code && <span className="mono muted small">{e.code}</span>}
+            {e.source && e.source !== "manuel" && <Badge color="#7c3aed">{e.source}</Badge>}
+            {e.type === "application" && e.f.solutionType && <Badge color="#64748b">{e.f.solutionType}</Badge>}
+            {isPending(e) && <Badge color="#b45309">À valider</Badge>}
+          </div>
+          <h2>{e.name}</h2>
+          {e.description && !edit && <p className="muted small">{e.description}</p>}
+        </div>
+        <button className="icon-btn" onClick={onClose} aria-label="Fermer">
+          <Icon name="X" />
+        </button>
+      </div>
+      <div className="panel-actions">
+        {isPending(e) && canWrite("validate") && !edit && (
+          <Btn small kind="primary" icon="CircleCheck" onClick={() => validate(e.id)}>
+            Valider la déclaration
+          </Btn>
+        )}
+        {!edit && canEdit(e) && (
+          <Btn small icon="Pencil" onClick={() => (setEdit(true), setTab("fiche"))}>
+            Modifier
+          </Btn>
+        )}
+        {e.type !== "flow" && e.type !== "risk" && (
+          <Btn small icon="Network" onClick={() => go("carto", { mode: "ecosysteme", focus: id })}>
+            Écosystème
+          </Btn>
+        )}
+        {["application", "infra", "site", "vendor", "process"].includes(e.type) && (
+          <Btn small icon="Zap" onClick={() => go("carto", { mode: "impact", focus: id })}>
+            Impact
+          </Btn>
+        )}
+        {e.type === "data" && (
+          <Btn small icon="Route" onClick={() => go("carto", { mode: "flux", data: id })}>
+            Où circule-t-elle ?
+          </Btn>
+        )}
+      </div>
+      <Tabs<Tab>
+        value={tab}
+        onChange={setTab}
+        items={[
+          { id: "fiche", label: "Fiche" },
+          { id: "liens", label: "Liens", count: rels },
+          ...(e.type === "application" || e.type === "infra" ? [{ id: "flux" as Tab, label: "Flux", count: flows }] : []),
+          { id: "conformite", label: "Conformité", count: asm },
+          { id: "historique", label: "Historique" },
+        ]}
+      />
+      <div className="panel-b">
+        {tab === "fiche" && (edit ? <EditForm e={e} onDone={() => setEdit(false)} /> : <ReadFields e={e} />)}
+        {tab === "liens" && <Links e={e} />}
+        {tab === "flux" && <Flows e={e} />}
+        {tab === "conformite" && <Compliance e={e} />}
+        {tab === "historique" && <History e={e} />}
+      </div>
+    </aside>
+  );
+}
+
+function ReadFields({ e }: { e: Entity }) {
+  const db = useStore((s) => s.db);
+  const defs = fieldsFor(e.type, db.customFields[e.type]);
+  const groups = [...new Set(defs.map((d) => d.group || "Autres"))];
+  const impact = useMemo(() => (["application", "infra"].includes(e.type) ? computeImpact(db, e.id) : null), [db, e.id, e.type]);
+  const procs = impact ? [...impact.impacted.keys()].map((k) => db.entities[k]).filter((x) => x?.type === "process") : [];
+  const shown = defs.filter((d) => visible(d, e.f));
+  const filled = groups.filter((g) => shown.some((d) => (d.group || "Autres") === g && !empty(e.f[d.key])));
+  const blank = groups.filter((g) => !filled.includes(g));
+  const subs = e.type === "application" ? Object.values(db.entities).filter((x) => x.type === "application" && x.f.parentSolution === e.id) : [];
+  return (
+    <div className="stack">
+      {isPending(e) && (
+        <div className="callout warn">
+          <Icon name="Hourglass" />
+          <div>
+            Déclarée par <strong>{e.f.declaredByName || e.f.declaredBy || "un référent métier"}</strong>, en attente de validation par la DSI. Le déclarant peut la modifier ou la retirer tant qu'elle n'est pas validée.
+          </div>
+        </div>
+      )}
+      {e.type === "application" && <SolutionSummary e={e} />}
+      {subs.length > 0 && (
+        <div>
+          <div className="group-t">Sous-solutions</div>
+          <div className="row wrap gap-s">
+            {subs.map((x) => (
+              <EntityLink key={x.id} e={x} />
+            ))}
+          </div>
+        </div>
+      )}
+      {impact && (
+        <div className="callout">
+          <Icon name="Zap" />
+          <div>
+            <strong>{impact.impacted.size - 1}</strong> objet(s) dépendent de cet élément, dont <strong>{procs.length}</strong> processus/activités métier
+            {procs.length > 0 && (
+              <div className="row wrap gap-s mt-s">
+                {procs.slice(0, 6).map((p) => (
+                  <EntityLink key={p.id} e={p} />
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+      {e.type === "risk" && (
+        <div className="callout warn">
+          <Icon name="ShieldAlert" />
+          <div>
+            Score brut <strong>{riskScore(e.f)}</strong> / 16 — résiduel <strong>{e.f.residual || "—"}</strong>
+          </div>
+        </div>
+      )}
+      {filled.map((g) => (
+        <div key={g}>
+          <div className="group-t">{g}</div>
+          <dl className="kv">
+            {shown
+              .filter((d) => (d.group || "Autres") === g && (d.type !== "alternatives" || !empty(e.f[d.key])))
+              .map((d) => (
+                <React.Fragment key={d.key}>
+                  <dt>
+                    {d.label}
+                    {d.custom && <span className="cf">perso</span>}
+                    <Hint text={d.help} />
+                  </dt>
+                  <dd>{d.key === "controls" ? <Controls text={e.f.controls} /> : fmtValue(d, e.f[d.key], db)}</dd>
+                </React.Fragment>
+              ))}
+          </dl>
+        </div>
+      ))}
+      {blank.length > 0 && <div className="muted small">Non renseigné : {blank.join(", ")}.</div>}
+      {e.f.validatedBy && (
+        <div className="muted small">
+          Déclaration validée par {e.f.validatedBy} le {fmtDate(e.f.validatedAt)}
+        </div>
+      )}
+      <div className="muted small">
+        Créé le {fmtDate(e.createdAt)} · modifié le {fmtDate(e.updatedAt, true)}
+      </div>
+    </div>
+  );
+}
+
+function SolutionSummary({ e }: { e: Entity }) {
+  const f = e.f;
+  const c = completeness(f);
+  const risk = depScore(f);
+  const usage = licenseUsage(f);
+  const deadline = noticeDeadline(f);
+  const exit = bestExit(f);
+  const days = deadline ? Math.round((new Date(deadline).getTime() - Date.now()) / 86400000) : undefined;
+  const riskColor = risk >= 60 ? "#EF3125" : risk >= 35 ? "#d97706" : "#018752";
+  return (
+    <div className="sol-sum">
+      <div>
+        <span>Coût mensuel</span>
+        <b>{annualCost(f) > 0 ? euro(monthlyCost(f)) : f.costModel === "Gratuit" ? "Gratuit" : "—"}</b>
+        <small>{annualCost(f) > 0 ? `${euro(annualCost(f))} / an` : "non renseigné"}</small>
+      </div>
+      <div>
+        <span>Utilisateurs réels</span>
+        <b>{realUsers(f) ?? "—"}</b>
+        <small>
+          {usage !== undefined ? `${usage.toLocaleString("fr-FR")} % des ${f.licensesTotal} licences` : "licences non renseignées"}
+          {costPerRealUser(f) !== undefined && ` · ${euro(costPerRealUser(f), 2)}/mois chacun`}
+        </small>
+      </div>
+      <div>
+        <span>Dépendance</span>
+        <b style={{ color: riskColor }}>{risk}/100</b>
+        <small>
+          {f.dependency ? `${f.dependency}` : "niveau inconnu"}
+          {f.vendorMonopoly ? " · monopole" : ""}
+          {exit.weeks !== undefined ? ` · sortie ≈ ${exit.weeks} sem.` : " · pas d'alternative chiffrée"}
+        </small>
+      </div>
+      <div>
+        <span>Échéance</span>
+        <b style={{ color: days !== undefined && days < 180 ? "#EF3125" : undefined }}>{f.contractEnd ? fmtDate(f.contractEnd) : "—"}</b>
+        <small>{deadline ? `dénoncer avant le ${fmtDate(deadline)}${days !== undefined && days < 0 ? " (dépassé)" : ""}` : "pas d'échéance"}</small>
+      </div>
+      <div className="sol-comp" title={c.missing.length ? "Manque : " + c.missing.join(", ") : "Fiche complète"}>
+        <span>Fiche complète à {c.score} %</span>
+        <div className="comp-bar">
+          <div style={{ width: c.score + "%", background: c.score >= 80 ? "#018752" : c.score >= 50 ? "#d97706" : "#EF3125" }} />
+        </div>
+        {c.missing.length > 0 && <small>Manque : {c.missing.join(", ")}</small>}
+      </div>
+    </div>
+  );
+}
+
+export function Controls({ text }: { text?: string }) {
+  if (!text) return <span className="muted">—</span>;
+  return (
+    <ul className="controls">
+      {text.split("\n").map((l, i) => {
+        const done = /^\[x\]/i.test(l.trim());
+        return (
+          <li key={i} className={done ? "done" : ""}>
+            <Icon name={done ? "CircleCheck" : "Circle"} size={14} />
+            {l.replace(/^\[.?\]\s*/, "")}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+export function EditForm({ e, onDone, onCreated }: { e: Partial<Entity> & { type: EntityType }; onDone: () => void; onCreated?: (id: string) => void }) {
+  const db = useStore((s) => s.db);
+  const upsert = useStore((s) => s.upsertEntity);
+  const del = useStore((s) => s.deleteEntity);
+  const notify = useStore((s) => s.notify);
+  const [name, setName] = useState(e.name || "");
+  const [code, setCode] = useState(e.code || "");
+  const [desc, setDesc] = useState(e.description || "");
+  const [f, setF] = useState<Record<string, any>>({ ...(e.f || {}) });
+  const [armed, setArmed] = useState(false);
+  const defs = fieldsFor(e.type, db.customFields[e.type]);
+  const groups = [...new Set(defs.map((d) => d.group || "Autres"))];
+  const isNew = !e.id || !db.entities[e.id];
+
+  const save = () => {
+    if (!name.trim()) return notify("Le nom est obligatoire", "err");
+    if (code && Object.values(db.entities).some((x) => x.id !== e.id && x.code && x.code.toUpperCase() === code.trim().toUpperCase()))
+      return notify(`Le code « ${code.toUpperCase()} » est déjà utilisé`, "err");
+    if (e.type === "flow" && (!f.source || !f.target)) return notify("Un flux doit avoir une source et une destination", "err");
+    const missing = defs.filter((d) => d.required && visible(d, f) && empty(f[d.key])).map((d) => d.label);
+    if (missing.length) return notify(`À renseigner : ${missing.join(", ")}`, "err");
+    if (f.parentSolution && f.parentSolution === e.id) return notify("Une solution ne peut pas faire partie d'elle-même", "err");
+    if (Array.isArray(f.alternatives)) f.alternatives = f.alternatives.filter((a: any) => a && a.name && String(a.name).trim());
+    const saved = upsert({ ...e, name: name.trim(), code: code.trim() ? code.trim().toUpperCase() : undefined, description: desc || undefined, f });
+    notify(isNew ? (saved.f?.validation === "À valider" ? "Déclaration envoyée : la DSI va la valider" : "Objet créé") : "Modifications enregistrées");
+    onCreated?.(saved.id);
+    onDone();
+  };
+  return (
+    <div className="stack">
+      <div className="form-grid">
+        <label className="span2">
+          <span className="lbl">
+            Nom * <Hint text={helpFor(e.type, "name")} />
+          </span>
+          <input autoFocus value={name} onChange={(ev) => setName(ev.target.value)} />
+        </label>
+        <label>
+          <span className="lbl">
+            Code <Hint text={helpFor(e.type, "code") || "Code court facultatif et unique, pour retrouver la fiche rapidement."} />
+          </span>
+          <input value={code} onChange={(ev) => setCode(ev.target.value)} placeholder="ex. ERP" />
+        </label>
+        <label className="span3">
+          <span className="lbl">
+            Description <Hint text={helpFor(e.type, "description") || "Quelques mots libres pour préciser."} />
+          </span>
+          <textarea rows={2} value={desc} onChange={(ev) => setDesc(ev.target.value)} />
+        </label>
+      </div>
+      {groups.map((g) => (
+        <fieldset key={g}>
+          <legend>{g}</legend>
+          <div className="form-grid">
+            {defs
+              .filter((d) => (d.group || "Autres") === g && visible(d, f))
+              .map((d) => (
+                <label key={d.key} className={d.type === "textarea" || d.type === "refs" || d.type === "multiselect" || d.type === "alternatives" ? "span3" : ""} >
+                  <span className="lbl">
+                    {d.label}
+                    {d.required && " *"}
+                    {d.custom && <span className="cf">perso</span>}
+                    <Hint text={d.help} />
+                  </span>
+                  <FieldInput def={d} value={f[d.key]} onChange={(v) => setF((p) => ({ ...p, [d.key]: v }))} />
+                </label>
+              ))}
+          </div>
+        </fieldset>
+      ))}
+      <div className="row gap-s sticky-actions">
+        <Btn kind="primary" icon="Check" onClick={save}>
+          Enregistrer
+        </Btn>
+        <Btn kind="ghost" onClick={onDone}>
+          Annuler
+        </Btn>
+        <span className="grow" />
+        {!isNew && (
+          <Btn
+            kind="danger"
+            icon={armed ? "TriangleAlert" : "Trash2"}
+            title="Les liens associés seront retirés ; l'historique est conservé"
+            onClick={() => {
+              if (!armed) return setArmed(true);
+              del(e.id!);
+              notify("Objet supprimé", "warn");
+            }}
+          >
+            {armed ? "Confirmer la suppression" : "Supprimer"}
+          </Btn>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Links({ e }: { e: Entity }) {
+  const db = useStore((s) => s.db);
+  const add = useStore((s) => s.addRelation);
+  const remove = useStore((s) => s.removeRelation);
+  const writable = useStore((s) => s.canEdit(e));
+  const kinds = (Object.keys(RELATIONS) as RelationKind[]).filter((k) => RELATIONS[k].from.includes(e.type) || RELATIONS[k].to.includes(e.type));
+  const [kind, setKind] = useState<string>("");
+  const [target, setTarget] = useState<string>();
+  const [role, setRole] = useState("");
+  const [dir, setDir] = useState<"out" | "in">("out");
+  const options = kinds.flatMap((k) => {
+    const r = RELATIONS[k];
+    const o: { v: string; label: string; k: RelationKind; dir: "out" | "in"; types: EntityType[] }[] = [];
+    if (r.from.includes(e.type)) o.push({ v: `${k}:out`, label: `${r.label} →`, k, dir: "out", types: r.to });
+    if (r.to.includes(e.type)) o.push({ v: `${k}:in`, label: `← ${r.inverse}`, k, dir: "in", types: r.from });
+    return o;
+  });
+  const cur = options.find((o) => o.v === kind);
+
+  const parentChildren = Object.values(db.entities).filter((x) => (x.type === "process" || x.type === "actor") && x.f.parent === e.id);
+  const groups = new Map<string, { rid: string; other: Entity; role?: string }[]>();
+  for (const r of db.relations) {
+    if (r.from !== e.id && r.to !== e.id) continue;
+    const out = r.from === e.id;
+    const other = db.entities[out ? r.to : r.from];
+    if (!other) continue;
+    const label = out ? RELATIONS[r.kind].label : RELATIONS[r.kind].inverse;
+    if (!groups.has(label)) groups.set(label, []);
+    groups.get(label)!.push({ rid: r.id, other, role: r.role });
+  }
+  const risks = Object.values(db.entities).filter((x) => x.type === "risk" && (x.f.targets || []).includes(e.id));
+  return (
+    <div className="stack">
+      {writable && <div className="addrel">
+        <select value={kind} onChange={(ev) => (setKind(ev.target.value), setTarget(undefined), setDir(ev.target.value.endsWith(":in") ? "in" : "out"))}>
+          <option value="">+ Ajouter un lien…</option>
+          {options.map((o) => (
+            <option key={o.v} value={o.v}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+        {cur && (
+          <>
+            <EntityPicker value={target} onChange={setTarget} types={cur.types} exclude={[e.id]} />
+            {RELATIONS[cur.k].roles && (
+              <select value={role} onChange={(ev) => setRole(ev.target.value)}>
+                <option value="">Rôle…</option>
+                {RELATIONS[cur.k].roles!.map((r) => (
+                  <option key={r}>{r}</option>
+                ))}
+              </select>
+            )}
+            <Btn
+              kind="primary"
+              small
+              icon="Plus"
+              disabled={!target}
+              onClick={() => {
+                if (!target) return;
+                dir === "out" ? add(cur.k, e.id, target, role || undefined) : add(cur.k, target, e.id, role || undefined);
+                setTarget(undefined);
+                setRole("");
+              }}
+            >
+              Lier
+            </Btn>
+          </>
+        )}
+      </div>}
+      {[...groups.entries()].map(([label, items]) => (
+        <div key={label}>
+          <div className="group-t">{label}</div>
+          <ul className="linklist">
+            {items.map((it) => (
+              <li key={it.rid}>
+                <EntityLink e={it.other} />
+                {it.role && <Badge>{it.role}</Badge>}
+                <span className="grow" />
+                {writable && <button className="icon-btn sm" title="Retirer le lien" onClick={() => remove(it.rid)}>
+                  <Icon name="Unlink" size={14} />
+                </button>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+      {parentChildren.length > 0 && (
+        <div>
+          <div className="group-t">Éléments rattachés</div>
+          <ul className="linklist">
+            {parentChildren.map((c) => (
+              <li key={c.id}>
+                <EntityLink e={c} />
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {risks.length > 0 && (
+        <div>
+          <div className="group-t">Risques identifiés</div>
+          <ul className="linklist">
+            {risks.map((r) => (
+              <li key={r.id}>
+                <EntityLink e={r} />
+                <span className="grow" />
+                <Badge color={riskScore(r.f) >= 9 ? "#EF3125" : "#d97706"}>score {riskScore(r.f)}</Badge>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {!groups.size && !parentChildren.length && !risks.length && <p className="muted">Aucun lien. Un objet isolé est souvent un objet oublié : reliez-le à un processus, un hébergement ou un responsable.</p>}
+    </div>
+  );
+}
+
+function Flows({ e }: { e: Entity }) {
+  const db = useStore((s) => s.db);
+  const flows = Object.values(db.entities).filter((f) => f.type === "flow" && (f.f.source === e.id || f.f.target === e.id || f.f.via === e.id));
+  return (
+    <div className="stack">
+      <table className="tbl compact">
+        <thead>
+          <tr>
+            <th>Sens</th>
+            <th>Flux</th>
+            <th>Avec</th>
+            <th>Données</th>
+          </tr>
+        </thead>
+        <tbody>
+          {flows.map((f) => {
+            const out = f.f.source === e.id;
+            const via = f.f.via === e.id;
+            const other = db.entities[via ? f.f.source : out ? f.f.target : f.f.source];
+            return (
+              <tr key={f.id}>
+                <td>{via ? <Badge color="#7c3aed">via</Badge> : out ? <Badge color="#0e7490">sortant</Badge> : <Badge color="#018752">entrant</Badge>}</td>
+                <td>
+                  <EntityLink e={f} />
+                  <div className="muted small">
+                    {f.f.protocol}
+                    {f.f.port ? `:${f.f.port}` : ""} · {f.f.frequency || "—"} {f.f.encrypted === false && <Badge color="#EF3125">non chiffré</Badge>}
+                  </div>
+                </td>
+                <td>
+                  <EntityLink e={other} />
+                </td>
+                <td>{(f.f.data || []).length ? (f.f.data || []).map((d: string) => <div key={d}><EntityLink e={db.entities[d]} /></div>) : <Badge color="#d97706">à qualifier</Badge>}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {!flows.length && <p className="muted">Aucun flux déclaré.</p>}
+    </div>
+  );
+}
+
+function Compliance({ e }: { e: Entity }) {
+  const db = useStore((s) => s.db);
+  const set = useStore((s) => s.setAssessment);
+  const writable = useStore((s) => s.canEdit(e));
+  const reqs = db.requirements.filter((r) => r.appliesTo.includes(e.type));
+  const colors: Record<string, string> = { Conforme: "#018752", Partiel: "#d97706", "Non conforme": "#EF3125", "Non applicable": "#94a3b8", "Non évalué": "#94a3b8" };
+  return (
+    <div className="stack">
+      {!reqs.length && <p className="muted">Aucune exigence ne s'applique à ce type d'objet.</p>}
+      {reqs.map((r) => {
+        const a = db.assessments.find((x) => x.requirementId === r.id && x.entityId === e.id);
+        const fw = db.frameworks.find((f) => f.id === r.frameworkId);
+        return (
+          <div key={r.id} className="req">
+            <div className="row gap-s">
+              <span className="mono small muted">{r.ref}</span>
+              <span className="small muted">{fw?.name.split("(")[0]}</span>
+            </div>
+            <div className="req-t">{r.title}</div>
+            <div className="row gap-s wrap">
+              <select disabled={!writable} value={a?.status || "Non évalué"} style={{ color: colors[a?.status || "Non évalué"], fontWeight: 600 }} onChange={(ev) => set({ requirementId: r.id, entityId: e.id, status: ev.target.value as any, evidence: a?.evidence })}>
+                {["Non évalué", "Conforme", "Partiel", "Non conforme", "Non applicable"].map((s) => (
+                  <option key={s}>{s}</option>
+                ))}
+              </select>
+              <input className="grow" placeholder="Preuve / commentaire (lien GED, rapport…)" defaultValue={a?.evidence || ""} onBlur={(ev) => ev.target.value !== (a?.evidence || "") && set({ requirementId: r.id, entityId: e.id, status: a?.status || "Non évalué", evidence: ev.target.value })} />
+            </div>
+            {a?.assessedAt && (
+              <div className="muted small">
+                Évalué le {fmtDate(a.assessedAt)} par {a.assessedBy}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function History({ e }: { e: Entity }) {
+  const db = useStore((s) => s.db);
+  const items = db.audit.filter((a) => a.targetId === e.id);
+  return (
+    <ul className="timeline">
+      {items.map((a) => (
+        <li key={a.id}>
+          <span className="t-dot" />
+          <div>
+            <strong>{a.action}</strong> {a.detail && <span className="muted">— {a.detail}</span>}
+            <div className="muted small">
+              {fmtDate(a.at, true)} · {a.by}
+            </div>
+          </div>
+        </li>
+      ))}
+      <li>
+        <span className="t-dot" />
+        <div>
+          <strong>création</strong> <span className="muted">— origine : {e.source || "manuel"}</span>
+          <div className="muted small">{fmtDate(e.createdAt, true)}</div>
+        </div>
+      </li>
+    </ul>
+  );
+}
+
+export { Crit };

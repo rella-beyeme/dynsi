@@ -1,0 +1,87 @@
+// =====================================================================
+// Configuration (variables d'environnement, voir .env.example)
+// =====================================================================
+import fs from "node:fs";
+
+const env = process.env;
+const bool = (v, d = false) => (v === undefined || v === "" ? d : /^(1|true|yes|oui)$/i.test(v));
+const list = (v) => (v || "").split(/[;|]/).map((s) => s.trim()).filter(Boolean);
+
+const publicUrl = (env.PUBLIC_URL || "http://localhost:8083").replace(/\/$/, "");
+const production = env.NODE_ENV === "production";
+
+export const config = {
+  production,
+  port: Number(env.PORT || 3001),
+  publicUrl,
+  secureCookie: publicUrl.startsWith("https://"),
+  // Relais devant l'API : nginx du conteneur front (1) + reverse proxy HTTPS du serveur (2)
+  trustProxy: Number(env.TRUST_PROXY || 2),
+  sessionSecret: env.SESSION_SECRET || (production ? "" : "dev-only-secret-not-for-production-use-0123456789"),
+  sessionHours: Number(env.SESSION_HOURS || 8),
+  devLogin: bool(env.DEV_LOGIN) && !production,
+  seedOrg: bool(env.SEED_ORG, true),
+  seedStarter: bool(env.SEED_STARTER, true),
+  seedDemo: bool(env.SEED_DEMO),
+  firstUserAdmin: bool(env.FIRST_USER_ADMIN, true),
+  defaultRole: env.DEFAULT_ROLE || "", // '' = accès refusé sans groupe ; 'reader' = lecteur par défaut
+  db: {
+    host: env.POSTGRES_HOST || "db",
+    port: Number(env.POSTGRES_PORT || 5432),
+    database: env.POSTGRES_DB || "dynsi",
+    user: env.POSTGRES_USER || "dynsi",
+    password: env.POSTGRES_PASSWORD || "",
+    ssl: bool(env.POSTGRES_SSL) ? { rejectUnauthorized: bool(env.POSTGRES_SSL_VERIFY, true) } : false,
+  },
+  entra: {
+    enabled: !!(env.ENTRA_TENANT_ID && env.ENTRA_CLIENT_ID && env.ENTRA_CLIENT_SECRET),
+    tenantId: env.ENTRA_TENANT_ID,
+    clientId: env.ENTRA_CLIENT_ID,
+    clientSecret: env.ENTRA_CLIENT_SECRET,
+    redirectUri: `${publicUrl}/auth/entra/callback`,
+    // Rôles d'application (recommandé) ou ID d'objet de groupes, séparés par « ; »
+    roles: {
+      admin: list(env.ENTRA_ADMIN || "DynSI.Admin"),
+      editor: list(env.ENTRA_EDITOR || "DynSI.Editor"),
+      business: list(env.ENTRA_BUSINESS || "DynSI.Business"),
+      declarant: list(env.ENTRA_DECLARANT || "DynSI.Declarant"),
+      reader: list(env.ENTRA_READER || "DynSI.Reader"),
+    },
+  },
+  ldap: {
+    enabled: !!(env.LDAP_URL && env.LDAP_BASE_DN),
+    url: env.LDAP_URL, // ldaps://dc01.dyneff.local:636
+    baseDN: env.LDAP_BASE_DN,
+    bindDN: env.LDAP_BIND_DN,
+    bindPassword: env.LDAP_BIND_PASSWORD,
+    domain: env.LDAP_DOMAIN || "", // ex. DYNEFF
+    upnSuffix: env.LDAP_UPN_SUFFIX || "", // ex. dyneff.local
+    tlsVerify: bool(env.LDAP_TLS_VERIFY, true),
+    ca: env.LDAP_CA_FILE && fs.existsSync(env.LDAP_CA_FILE) ? fs.readFileSync(env.LDAP_CA_FILE) : undefined,
+    groups: {
+      admin: list(env.LDAP_GROUP_ADMIN),
+      editor: list(env.LDAP_GROUP_EDITOR),
+      business: list(env.LDAP_GROUP_BUSINESS),
+      declarant: list(env.LDAP_GROUP_DECLARANT),
+      reader: list(env.LDAP_GROUP_READER),
+    },
+  },
+  connectors: {
+    intervalHours: Number(env.CONNECTOR_INTERVAL_HOURS || 24),
+    vcenter: { url: env.VCENTER_URL, user: env.VCENTER_USER, password: env.VCENTER_PASSWORD, tlsVerify: bool(env.VCENTER_TLS_VERIFY, true) },
+    graph: { tenantId: env.GRAPH_TENANT_ID || env.ENTRA_TENANT_ID, clientId: env.GRAPH_CLIENT_ID, clientSecret: env.GRAPH_CLIENT_SECRET, minDevices: Number(env.GRAPH_MIN_DEVICES || 1) },
+    darktrace: { url: env.DARKTRACE_URL, publicToken: env.DARKTRACE_PUBLIC_TOKEN, privateToken: env.DARKTRACE_PRIVATE_TOKEN, tlsVerify: bool(env.DARKTRACE_TLS_VERIFY, true) },
+    n8n: { url: env.N8N_URL, apiKey: env.N8N_API_KEY },
+    adComputers: bool(env.AD_COMPUTERS_DISCOVERY),
+  },
+};
+
+export function checkConfig() {
+  const errors = [];
+  if (!config.sessionSecret || config.sessionSecret.length < 32) errors.push("SESSION_SECRET doit faire au moins 32 caractères");
+  if (!config.db.password && config.production) errors.push("POSTGRES_PASSWORD manquant");
+  if (config.production && !config.entra.enabled && !config.ldap.enabled) errors.push("Aucune méthode de connexion : configurez Entra ID et/ou LDAP");
+  if (config.ldap.enabled && config.ldap.url.startsWith("ldap://") && config.production)
+    console.warn("[config] LDAP sans TLS : utilisez ldaps:// (636) en production");
+  return errors;
+}

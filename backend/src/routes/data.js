@@ -1,0 +1,431 @@
+// =====================================================================
+// API du référentiel, de la conformité, de la découverte et du Studio
+// =====================================================================
+import express from "express";
+import crypto from "node:crypto";
+import { q, tx } from "../db.js";
+import { audit } from "../audit.js";
+import { ROLES, BUSINESS_RELATIONS, DECLARANT_RELATIONS, canWriteType, ownPending, requireRole } from "../security.js";
+import { runConnector } from "../connectors/index.js";
+
+export const dataRouter = express.Router();
+
+const TYPES = ["application", "process", "infra", "data", "flow", "actor", "site", "vendor", "risk"];
+const RELATIONS = {
+  supports: [["application"], ["process"]],
+  hosted_on: [["application", "infra"], ["infra"]],
+  depends_on: [["application"], ["application", "infra"]],
+  uses_data: [["application"], ["data"]],
+  located_at: [["infra"], ["site"]],
+  responsible: [["actor"], ["application", "process", "infra", "data", "site", "vendor"]],
+  provided_by: [["application", "infra"], ["vendor"]],
+};
+const ACTION_FR = { login: "connexion", logout: "déconnexion", login_failed: "échec de connexion", login_refused: "connexion refusée" };
+const ID_RE = /^[a-z]{2,6}-[A-Za-z0-9_-]{1,60}$/;
+const KEY_RE = /^[a-zA-Z_][a-zA-Z0-9_]{0,40}$/;
+
+class HttpError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+const user = (req) => req.session.user;
+const who = (req) => user(req).display_name || user(req).username;
+
+/** Solutions de rechange : tableau d'objets à clés imposées. */
+const ALT_KEYS = { name: 200, vendor: 200, hosting: 40, annualCost: "n", oneOffCost: "n", transitionWeeks: "n", difficulty: "n", dataMigration: 2000, training: 2000, pros: 2000, cons: 2000, status: 20 };
+function cleanAlternatives(v) {
+  if (!Array.isArray(v) || v.length > 20) throw new HttpError(400, "Solutions de rechange invalides");
+  return v
+    .filter((a) => a && typeof a === "object" && !Array.isArray(a))
+    .map((a) => {
+      const o = {};
+      for (const [k, x] of Object.entries(a)) {
+        const lim = ALT_KEYS[k];
+        if (!lim || x === undefined || x === null || x === "") continue;
+        if (lim === "n") {
+          if (typeof x !== "number" || !Number.isFinite(x) || x < 0) throw new HttpError(400, `Valeur invalide pour « ${k} »`);
+          o[k] = k === "difficulty" ? Math.min(5, Math.max(1, Math.round(x))) : x;
+        } else o[k] = String(x).slice(0, lim);
+      }
+      if (o.status && !["À étudier", "Retenue", "Écartée"].includes(o.status)) delete o.status;
+      return o;
+    })
+    .filter((a) => a.name);
+}
+/** Champs tenus par le serveur (circuit déclaration → validation) */
+const SERVER_FIELDS = ["validation", "validatedBy", "validatedAt", "declaredBy", "declaredByName"];
+
+/** Liste blanche des champs : clés simples, valeurs scalaires ou listes de chaînes. */
+export function cleanFields(f) {
+  if (f == null) return {};
+  if (typeof f !== "object" || Array.isArray(f)) throw new HttpError(400, "Champs invalides");
+  const out = {};
+  for (const [k, v] of Object.entries(f)) {
+    if (!KEY_RE.test(k)) throw new HttpError(400, `Champ « ${k} » invalide`);
+    if (v === undefined || v === null || v === "") continue;
+    if (k === "alternatives") out[k] = cleanAlternatives(v);
+    else if (typeof v === "string") out[k] = v.slice(0, 4000);
+    else if (typeof v === "number" && Number.isFinite(v)) out[k] = v;
+    else if (typeof v === "boolean") out[k] = v;
+    else if (Array.isArray(v) && v.length <= 300 && v.every((x) => typeof x === "string" && x.length <= 200)) out[k] = v;
+    else throw new HttpError(400, `Valeur invalide pour « ${k} »`);
+  }
+  if (JSON.stringify(out).length > 65536) throw new HttpError(413, "Fiche trop volumineuse");
+  return out;
+}
+const str = (v, max = 200) => (v == null || v === "" ? null : String(v).slice(0, max));
+
+const mapEntity = (r) => ({ id: r.id, type: r.type, name: r.name, code: r.code || undefined, description: r.description || undefined, f: r.fields, source: r.source, createdAt: r.created_at, updatedAt: r.updated_at });
+
+// ---------------------------------------------------------------------
+// Chargement initial : l'état complet (quelques milliers d'objets au plus)
+// ---------------------------------------------------------------------
+dataRouter.get("/bootstrap", wrap(async (req, res) => {
+  const [ents, rels, fws, reqs, asm, srcs, disc, ans, dgs, revs, views, aud, cfs] = await Promise.all([
+    q("SELECT * FROM entity"),
+    q("SELECT id, kind, from_id, to_id, role FROM relation"),
+    q("SELECT * FROM framework ORDER BY id"),
+    q("SELECT * FROM requirement ORDER BY framework_id, ref"),
+    q("SELECT * FROM assessment"),
+    q("SELECT * FROM discovery_source ORDER BY id"),
+    q("SELECT * FROM discovery_item ORDER BY last_seen DESC LIMIT 2000"),
+    q("SELECT * FROM vendor_answer"),
+    q("SELECT * FROM diagram WHERE deleted_at IS NULL ORDER BY updated_at DESC"),
+    q("SELECT diagram_id, n, at, author, comment, status, elements, linked_ids, source_revision FROM diagram_revision ORDER BY diagram_id, n"),
+    q("SELECT * FROM saved_view ORDER BY created_at DESC"),
+    q(`SELECT * FROM audit_log WHERE action NOT IN ('login','logout','login_failed','login_refused') ORDER BY at DESC LIMIT 500`),
+    q("SELECT * FROM custom_field"),
+  ]);
+  const vendorAnswers = {};
+  for (const a of ans.rows) (vendorAnswers[a.vendor_id] ||= []).push({ questionId: a.question_id, answer: a.answer, evidence: a.evidence || undefined });
+  const revByDiagram = {};
+  for (const r of revs.rows)
+    (revByDiagram[r.diagram_id] ||= []).push({ n: r.n, at: r.at, by: r.author, comment: r.comment || undefined, status: r.status, elements: r.elements, linkedIds: r.linked_ids, sourceRevision: r.source_revision ?? undefined });
+
+  res.json({
+    version: 3,
+    me: user(req),
+    currentUser: who(req),
+    entities: Object.fromEntries(ents.rows.map((r) => [r.id, mapEntity(r)])),
+    relations: rels.rows.map((r) => ({ id: r.id, kind: r.kind, from: r.from_id, to: r.to_id, role: r.role || undefined })),
+    frameworks: fws.rows.map((f) => ({ id: f.id, name: f.name, version: f.version, editable: f.editable })),
+    requirements: reqs.rows.map((r) => ({ id: r.id, frameworkId: r.framework_id, ref: r.ref, title: r.title, description: r.description || undefined, appliesTo: r.applies_to })),
+    assessments: asm.rows.map((a) => ({ id: a.id, requirementId: a.requirement_id, entityId: a.entity_id, status: a.status, evidence: a.evidence || undefined, assessedAt: a.assessed_at, assessedBy: a.assessed_by })),
+    discoverySources: srcs.rows.map((s) => ({ id: s.id, name: s.name, kind: s.kind, feeds: s.feeds, mode: s.mode, enabled: s.enabled, lastRun: s.last_run, note: s.last_error ? `Dernière erreur : ${s.last_error}` : s.note || undefined })),
+    discovery: disc.rows.map((d) => ({ ...d.data, id: d.id, sourceId: d.source_id, kind: d.kind, label: d.label, status: d.status, matchedEntityId: d.matched_entity_id || undefined, firstSeen: d.first_seen, lastSeen: d.last_seen })),
+    vendorAnswers,
+    diagrams: dgs.rows.map((d) => ({ id: d.id, name: d.name, description: d.description || undefined, elements: d.elements, files: d.files, updatedAt: d.updated_at, updatedBy: d.updated_by, generation: d.generation, revisions: revByDiagram[d.id] || [] })),
+    views: views.rows.map((v) => ({ ...v.params, id: v.id, name: v.name, createdBy: v.created_by, createdAt: v.created_at })),
+    audit: aud.rows.map((a) => ({ id: String(a.id), at: a.at, by: a.username || "Système", action: ACTION_FR[a.action] || a.action, target: a.target_label || a.target_id || "", targetType: a.target_type || undefined, targetId: a.target_id || undefined, detail: a.detail?.text || undefined })),
+    customFields: Object.fromEntries(cfs.rows.map((c) => [c.entity_type, c.fields])),
+  });
+}));
+
+// ---------------------------------------------------------------------
+// Objets du référentiel
+// ---------------------------------------------------------------------
+dataRouter.put("/entities/:id", wrap(async (req, res) => {
+  const id = req.params.id;
+  if (!ID_RE.test(id)) throw new HttpError(400, "Identifiant invalide");
+  const b = req.body || {};
+  if (!TYPES.includes(b.type)) throw new HttpError(400, "Type d'objet inconnu");
+  if (!canWriteType(user(req), b.type)) throw new HttpError(403, "Droits insuffisants pour ce type d'objet");
+  const name = str(b.name, 200)?.trim();
+  if (!name) throw new HttpError(400, "Le nom est obligatoire");
+  const code = str(b.code, 50)?.trim().toUpperCase() || null;
+  const fields = cleanFields(b.f ?? b.fields);
+  for (const k of SERVER_FIELDS) delete fields[k];
+  const u = user(req);
+  if (b.type === "flow" && (!fields.source || !fields.target)) throw new HttpError(400, "Un flux doit avoir une source et une destination");
+  const source = ["manuel", "import", "découverte"].includes(b.source) ? b.source : "manuel";
+
+  const out = await tx(async (c) => {
+    const before = (await c.query("SELECT * FROM entity WHERE id=$1 FOR UPDATE", [id])).rows[0];
+    if (before && before.type !== b.type) throw new HttpError(409, "Le type d'un objet ne peut pas changer");
+    if (before && !canWriteType(u, before.type)) throw new HttpError(403, "Droits insuffisants");
+    if (u.role === "declarant" && before && !ownPending(u, before)) throw new HttpError(403, "Seules vos déclarations en attente de validation sont modifiables");
+    if (b.type === "application") {
+      if (before) {
+        for (const k of SERVER_FIELDS) if (before.fields?.[k] !== undefined) fields[k] = before.fields[k];
+      } else if (u.role === "declarant") Object.assign(fields, { validation: "À valider", declaredBy: u.username, declaredByName: u.display_name || u.username });
+      else fields.validation = "Validée";
+      if (fields.parentSolution === id) throw new HttpError(400, "Une solution ne peut pas faire partie d'elle-même");
+    }
+    if (code) {
+      const dup = (await c.query("SELECT name FROM entity WHERE upper(code)=$1 AND id<>$2", [code, id])).rows[0];
+      if (dup) throw new HttpError(409, `Le code « ${code} » est déjà utilisé par « ${dup.name} »`);
+    }
+    let row;
+    if (before) {
+      row = (await c.query(
+        `UPDATE entity SET name=$2, code=$3, description=$4, fields=$5, version=version+1, updated_by=$6, updated_at=now() WHERE id=$1 RETURNING *`,
+        [id, name, code, str(b.description, 4000), fields, who(req)]
+      )).rows[0];
+      const changed = Object.keys({ ...before.fields, ...fields }).filter((k) => JSON.stringify(before.fields[k]) !== JSON.stringify(fields[k]));
+      if (before.name !== name) changed.unshift("nom");
+      if ((before.code || null) !== code) changed.push("code");
+      if (changed.length)
+        await audit(req, "modification", b.type, id, { text: `Champs : ${changed.join(", ")}`, before: pick(before, changed), after: pick(row, changed) }, name, c);
+    } else {
+      row = (await c.query(
+        `INSERT INTO entity (id, type, name, code, description, fields, source, created_by, updated_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$8) RETURNING *`,
+        [id, b.type, name, code, str(b.description, 4000), fields, u.role === "declarant" ? "manuel" : source, who(req)]
+      )).rows[0];
+      await audit(req, u.role === "declarant" ? "déclaration" : "création", b.type, id, { text: source !== "manuel" ? `Origine : ${source}` : undefined, after: row.fields }, name, c);
+    }
+    return row;
+  });
+  res.json(mapEntity(out));
+}));
+
+function pick(row, keys) {
+  const o = {};
+  for (const k of keys) o[k] = k === "nom" ? row.name : k === "code" ? row.code : row.fields?.[k];
+  return o;
+}
+
+dataRouter.delete("/entities/:id", wrap(async (req, res) => {
+  await tx(async (c) => {
+    const e = (await c.query("SELECT * FROM entity WHERE id=$1 FOR UPDATE", [req.params.id])).rows[0];
+    if (!e) throw new HttpError(404, "Objet introuvable");
+    if (!canWriteType(user(req), e.type)) throw new HttpError(403, "Droits insuffisants");
+    if (user(req).role === "declarant" && !ownPending(user(req), e)) throw new HttpError(403, "Seules vos déclarations en attente peuvent être retirées");
+    // Références dans les champs (flux, risques, rattachements)
+    const refs = (await c.query("SELECT id, type, fields FROM entity WHERE id<>$1 AND fields::text LIKE $2", [e.id, `%"${e.id}"%`])).rows;
+    for (const r of refs) {
+      const f = { ...r.fields };
+      for (const [k, v] of Object.entries(f)) {
+        if (v === e.id) delete f[k];
+        else if (Array.isArray(v) && v.includes(e.id)) f[k] = v.filter((x) => x !== e.id);
+      }
+      if (r.type === "flow" && (!f.source || !f.target)) {
+        await c.query("DELETE FROM entity WHERE id=$1", [r.id]);
+        await audit(req, "suppression", "flow", r.id, { text: `Flux supprimé avec « ${e.name} »` }, r.id, c);
+      } else await c.query("UPDATE entity SET fields=$2, updated_at=now() WHERE id=$1", [r.id, f]);
+    }
+    await c.query("DELETE FROM entity WHERE id=$1", [e.id]);
+    await audit(req, "suppression", e.type, e.id, { text: "Objet supprimé (liens retirés)", before: { name: e.name, code: e.code, fields: e.fields } }, e.name, c);
+  });
+  res.json({ ok: true });
+}));
+
+/** Validation d'une déclaration par la DSI (contributeur ou administrateur). */
+dataRouter.post("/entities/:id/validate", requireRole("editor"), wrap(async (req, res) => {
+  const out = await tx(async (c) => {
+    const e = (await c.query("SELECT * FROM entity WHERE id=$1 FOR UPDATE", [req.params.id])).rows[0];
+    if (!e) throw new HttpError(404, "Objet introuvable");
+    if (e.type !== "application" || e.fields?.validation !== "À valider") throw new HttpError(409, "Cette fiche n'est pas en attente de validation");
+    const fields = { ...e.fields, validation: "Validée", validatedBy: who(req), validatedAt: new Date().toISOString().slice(0, 10) };
+    const row = (await c.query("UPDATE entity SET fields=$2, version=version+1, updated_by=$3, updated_at=now() WHERE id=$1 RETURNING *", [e.id, fields, who(req)])).rows[0];
+    await audit(req, "validation", "application", e.id, { text: `Déclaration de ${e.fields.declaredByName || e.fields.declaredBy} validée` }, e.name, c);
+    return row;
+  });
+  res.json(mapEntity(out));
+}));
+
+// ---------------------------------------------------------------------
+// Relations
+// ---------------------------------------------------------------------
+dataRouter.post("/relations", wrap(async (req, res) => {
+  const { id, kind, from, to, role } = req.body || {};
+  if (!ID_RE.test(String(id || ""))) throw new HttpError(400, "Identifiant invalide");
+  const meta = RELATIONS[kind];
+  if (!meta) throw new HttpError(400, "Type de lien inconnu");
+  const u = user(req);
+  if (ROLES[u.role] < ROLES.editor && !(u.role === "business" && BUSINESS_RELATIONS.includes(kind)) && !(u.role === "declarant" && DECLARANT_RELATIONS.includes(kind)))
+    throw new HttpError(403, "Droits insuffisants");
+  const ents = (await q("SELECT id, type, name, fields FROM entity WHERE id = ANY($1)", [[from, to]])).rows;
+  const a = ents.find((e) => e.id === from), b = ents.find((e) => e.id === to);
+  if (!a || !b) throw new HttpError(404, "Objet introuvable");
+  if (u.role === "declarant" && !ownPending(u, a)) throw new HttpError(403, "Liens possibles uniquement depuis vos déclarations en attente");
+  if (!meta[0].includes(a.type) || !meta[1].includes(b.type)) throw new HttpError(400, "Ce lien n'est pas autorisé entre ces types d'objets");
+  await tx(async (c) => {
+    await c.query("INSERT INTO relation (id, kind, from_id, to_id, role, created_by) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING", [id, kind, from, to, str(role, 60), who(req)]);
+    await audit(req, "modification", a.type, a.id, { text: `Lien ajouté → ${b.name}${role ? ` (${role})` : ""}`, kind }, a.name, c);
+  });
+  res.json({ ok: true });
+}));
+
+dataRouter.delete("/relations/:id", wrap(async (req, res) => {
+  const r = (await q("SELECT r.*, a.name an, a.type at, a.fields af, b.name bn FROM relation r JOIN entity a ON a.id=r.from_id JOIN entity b ON b.id=r.to_id WHERE r.id=$1", [req.params.id])).rows[0];
+  if (!r) return res.json({ ok: true });
+  const u = user(req);
+  const declarantOk = u.role === "declarant" && DECLARANT_RELATIONS.includes(r.kind) && ownPending(u, { type: r.at, fields: r.af });
+  if (ROLES[u.role] < ROLES.editor && !(u.role === "business" && BUSINESS_RELATIONS.includes(r.kind)) && !declarantOk) throw new HttpError(403, "Droits insuffisants");
+  await tx(async (c) => {
+    await c.query("DELETE FROM relation WHERE id=$1", [r.id]);
+    await audit(req, "modification", r.at, r.from_id, { text: `Lien retiré → ${r.bn}`, kind: r.kind }, r.an, c);
+  });
+  res.json({ ok: true });
+}));
+
+// ---------------------------------------------------------------------
+// Conformité
+// ---------------------------------------------------------------------
+dataRouter.put("/assessments", wrap(async (req, res) => {
+  const { requirementId, entityId, status, evidence } = req.body || {};
+  const e = (await q("SELECT type, name FROM entity WHERE id=$1", [entityId])).rows[0];
+  const r = (await q("SELECT ref FROM requirement WHERE id=$1", [requirementId])).rows[0];
+  if (!e || !r) throw new HttpError(404, "Exigence ou objet introuvable");
+  if (!canWriteType(user(req), e.type) || user(req).role === "declarant") throw new HttpError(403, "Droits insuffisants");
+  await tx(async (c) => {
+    await c.query(
+      `INSERT INTO assessment (id, requirement_id, entity_id, status, evidence, assessed_at, assessed_by) VALUES ($1,$2,$3,$4,$5, current_date, $6)
+       ON CONFLICT (requirement_id, entity_id) DO UPDATE SET status=EXCLUDED.status, evidence=EXCLUDED.evidence, assessed_at=current_date, assessed_by=EXCLUDED.assessed_by`,
+      ["asm-" + crypto.randomBytes(6).toString("hex"), requirementId, entityId, status, str(evidence, 2000), who(req)]
+    );
+    await audit(req, "conformité", e.type, entityId, { text: `${r.ref} → ${status}`, evidence: str(evidence, 2000) }, e.name, c);
+  });
+  res.json({ ok: true });
+}));
+
+dataRouter.post("/requirements", requireRole("editor"), wrap(async (req, res) => {
+  const { id, frameworkId, ref, title, appliesTo } = req.body || {};
+  const fw = (await q("SELECT editable FROM framework WHERE id=$1", [frameworkId])).rows[0];
+  if (!fw?.editable) throw new HttpError(403, "Ce référentiel n'est pas modifiable");
+  const types = (Array.isArray(appliesTo) ? appliesTo : []).filter((t) => TYPES.includes(t));
+  await q("INSERT INTO requirement (id, framework_id, ref, title, applies_to) VALUES ($1,$2,$3,$4,$5)", [id, frameworkId, str(ref, 40), str(title, 500), types]);
+  await audit(req, "création", "exigence", id, { text: `${ref} : ${title}` }, ref);
+  res.json({ ok: true });
+}));
+
+dataRouter.put("/vendors/:id/answers", requireRole("editor"), wrap(async (req, res) => {
+  const v = (await q("SELECT name FROM entity WHERE id=$1 AND type='vendor'", [req.params.id])).rows[0];
+  if (!v) throw new HttpError(404, "Fournisseur introuvable");
+  const answers = (Array.isArray(req.body?.answers) ? req.body.answers : []).slice(0, 50);
+  await tx(async (c) => {
+    for (const a of answers)
+      await c.query(
+        `INSERT INTO vendor_answer (vendor_id, question_id, answer, evidence, updated_by) VALUES ($1,$2,$3,$4,$5)
+         ON CONFLICT (vendor_id, question_id) DO UPDATE SET answer=EXCLUDED.answer, evidence=EXCLUDED.evidence, updated_by=EXCLUDED.updated_by, updated_at=now()`,
+        [req.params.id, str(a.questionId, 20), a.answer, str(a.evidence, 1000), who(req)]
+      );
+    await audit(req, "conformité", "vendor", req.params.id, { text: "Questionnaire fournisseur mis à jour" }, v.name, c);
+  });
+  res.json({ ok: true });
+}));
+
+// ---------------------------------------------------------------------
+// Découverte
+// ---------------------------------------------------------------------
+dataRouter.patch("/discovery/:id", requireRole("editor"), wrap(async (req, res) => {
+  const { status, matchedEntityId } = req.body || {};
+  const r = (await q("UPDATE discovery_item SET status=$2, matched_entity_id=$3 WHERE id=$1 RETURNING label", [req.params.id, status, matchedEntityId || null])).rows[0];
+  if (!r) throw new HttpError(404, "Élément introuvable");
+  await audit(req, "découverte", "découverte", req.params.id, { text: `→ ${status}`, matchedEntityId }, r.label);
+  res.json({ ok: true });
+}));
+
+dataRouter.post("/discovery/sources/:id/run", requireRole("editor"), wrap(async (req, res) => {
+  let n;
+  try {
+    n = await runConnector(req.params.id);
+  } catch (e) {
+    throw new HttpError(e.status || 502, `Collecte impossible : ${e.message}`);
+  }
+  await audit(req, "découverte", "source", req.params.id, { text: `${n} élément(s) collecté(s)` }, req.params.id);
+  res.json({ count: n });
+}));
+
+// ---------------------------------------------------------------------
+// Studio : schémas et révisions immuables
+// ---------------------------------------------------------------------
+const canDraw = (req) => ROLES[user(req).role] >= ROLES.business;
+const linked = (els) => [...new Set((els || []).filter((e) => !e.isDeleted).map((e) => e.customData?.refId).filter(Boolean))];
+
+dataRouter.put("/diagrams/:id", wrap(async (req, res) => {
+  if (!canDraw(req)) throw new HttpError(403, "Droits insuffisants");
+  const id = req.params.id;
+  if (!ID_RE.test(id)) throw new HttpError(400, "Identifiant invalide");
+  const { name, description, elements, files } = req.body || {};
+  if (!Array.isArray(elements)) throw new HttpError(400, "Éléments invalides");
+  const existing = (await q("SELECT id, deleted_at FROM diagram WHERE id=$1", [id])).rows[0];
+  if (existing?.deleted_at) throw new HttpError(409, "Schéma supprimé");
+  if (existing) {
+    await q("UPDATE diagram SET name=$2, description=$3, elements=$4, files=$5, updated_by=$6, updated_at=now() WHERE id=$1", [id, str(name, 200) || "Sans titre", str(description, 1000), JSON.stringify(elements), files || {}, who(req)]);
+  } else {
+    await q("INSERT INTO diagram (id, name, description, elements, files, created_by, updated_by) VALUES ($1,$2,$3,$4,$5,$6,$6)", [id, str(name, 200) || "Sans titre", str(description, 1000), JSON.stringify(elements), files || {}, who(req)]);
+    await audit(req, "création", "schéma", id, {}, name);
+  }
+  res.json({ ok: true });
+}));
+
+dataRouter.post("/diagrams/:id/revisions", wrap(async (req, res) => {
+  if (!canDraw(req)) throw new HttpError(403, "Droits insuffisants");
+  const { comment, status = "Brouillon", elements } = req.body || {};
+  if (!["Brouillon", "Validée"].includes(status)) throw new HttpError(400, "Statut invalide");
+  if (status === "Validée" && (ROLES[user(req).role] < ROLES.editor || !str(comment))) throw new HttpError(400, "Une validation exige un commentaire et le rôle Contributeur");
+  const rev = await tx(async (c) => {
+    const d = (await c.query("SELECT * FROM diagram WHERE id=$1 AND deleted_at IS NULL FOR UPDATE", [req.params.id])).rows[0];
+    if (!d) throw new HttpError(404, "Schéma introuvable");
+    const els = Array.isArray(elements) ? elements : d.elements;
+    if (Array.isArray(elements)) await c.query("UPDATE diagram SET elements=$2, updated_at=now(), updated_by=$3 WHERE id=$1", [d.id, JSON.stringify(els), who(req)]);
+    const json = JSON.stringify(els);
+    const sha = crypto.createHash("sha256").update(json).digest("hex");
+    const prev = (await c.query("SELECT max(n) m FROM diagram_revision WHERE diagram_id=$1", [d.id])).rows[0].m;
+    const n = (prev || 0) + 1;
+    const r = (await c.query(
+      `INSERT INTO diagram_revision (diagram_id, n, author, comment, status, elements, linked_ids, source_revision, sha256) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING n, at, author AS by, comment, status, linked_ids, source_revision, sha256`,
+      [d.id, n, who(req), str(comment, 500), status, json, linked(els), prev, sha]
+    )).rows[0];
+    await audit(req, status === "Validée" ? "validation" : "création", "schéma", d.id, { text: `${d.name} v${n}${comment ? " — " + comment : ""}`, sha256: sha }, `${d.name} v${n}`, c);
+    return r;
+  });
+  res.json(rev);
+}));
+
+dataRouter.patch("/diagrams/:id/revisions/:n", requireRole("editor"), wrap(async (req, res) => {
+  const { status } = req.body || {};
+  if (!["Validée", "Archivée", "Obsolète"].includes(status)) throw new HttpError(400, "Statut invalide");
+  const r = (await q("UPDATE diagram_revision SET status=$3 WHERE diagram_id=$1 AND n=$2 RETURNING n", [req.params.id, Number(req.params.n), status])).rows[0];
+  if (!r) throw new HttpError(404, "Version introuvable");
+  await audit(req, status === "Validée" ? "validation" : "modification", "schéma", req.params.id, { text: `v${r.n} → ${status}` }, `v${r.n}`);
+  res.json({ ok: true });
+}));
+
+dataRouter.delete("/diagrams/:id", requireRole("editor"), wrap(async (req, res) => {
+  const d = (await q("UPDATE diagram SET deleted_at=now(), updated_by=$2 WHERE id=$1 AND deleted_at IS NULL RETURNING name", [req.params.id, who(req)])).rows[0];
+  if (d) await audit(req, "suppression", "schéma", req.params.id, { text: "Suppression logique : les versions restent conservées" }, d.name);
+  res.json({ ok: true });
+}));
+
+// ---------------------------------------------------------------------
+// Vues enregistrées et modèle de données
+// ---------------------------------------------------------------------
+dataRouter.put("/views/:id", wrap(async (req, res) => {
+  const { name, ...params } = req.body || {};
+  delete params.id; delete params.createdBy; delete params.createdAt;
+  await q(`INSERT INTO saved_view (id, name, params, created_by) VALUES ($1,$2,$3,$4) ON CONFLICT (id) DO UPDATE SET name=EXCLUDED.name, params=EXCLUDED.params`, [req.params.id, str(name, 200), params, who(req)]);
+  res.json({ ok: true });
+}));
+dataRouter.delete("/views/:id", wrap(async (req, res) => {
+  await q("DELETE FROM saved_view WHERE id=$1", [req.params.id]);
+  res.json({ ok: true });
+}));
+
+dataRouter.put("/custom-fields/:type", requireRole("admin"), wrap(async (req, res) => {
+  if (!TYPES.includes(req.params.type)) throw new HttpError(400, "Type inconnu");
+  const fields = (Array.isArray(req.body?.fields) ? req.body.fields : []).filter((f) => KEY_RE.test(f.key)).slice(0, 60);
+  await q("INSERT INTO custom_field (entity_type, fields) VALUES ($1,$2) ON CONFLICT (entity_type) DO UPDATE SET fields=EXCLUDED.fields", [req.params.type, JSON.stringify(fields)]);
+  await audit(req, "modification", "modèle", req.params.type, { text: `${fields.length} champ(s) personnalisé(s)` }, `Modèle ${req.params.type}`);
+  res.json({ ok: true });
+}));
+
+/** Événements tracés côté client (exports). */
+dataRouter.post("/events", wrap(async (req, res) => {
+  const { action, target } = req.body || {};
+  if (action !== "export") throw new HttpError(400, "Événement inconnu");
+  await audit(req, "export", "export", null, { text: str(target, 200) }, str(target, 200));
+  res.json({ ok: true });
+}));
+
+dataRouter.use((err, req, res, next) => {
+  if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });
+  if (err?.code === "23505") return res.status(409).json({ error: "Doublon : cet élément existe déjà" });
+  if (err?.code === "23503") return res.status(409).json({ error: "Référence invalide (objet lié introuvable)" });
+  if (err?.code === "23514") return res.status(400).json({ error: "Valeur refusée par la base (contrôle d'intégrité)" });
+  next(err);
+});

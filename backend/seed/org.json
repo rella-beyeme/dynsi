@@ -1,0 +1,1662 @@
+[
+ {
+  "id": "dir-direction-generale",
+  "type": "actor",
+  "name": "Direction générale",
+  "f": {
+   "kind": "Direction"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "dir-dyneff-espagne",
+  "type": "actor",
+  "name": "Dyneff Espagne",
+  "f": {
+   "kind": "Direction"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "dir-natgas",
+  "type": "actor",
+  "name": "natGAS",
+  "f": {
+   "kind": "Direction"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "dir-commerce",
+  "type": "actor",
+  "name": "Commerce",
+  "f": {
+   "kind": "Direction"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "dir-commerce-detail",
+  "type": "actor",
+  "name": "Commerce – Détail",
+  "f": {
+   "kind": "Direction"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "dir-wholesale",
+  "type": "actor",
+  "name": "Wholesale",
+  "f": {
+   "kind": "Direction"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "dir-marches",
+  "type": "actor",
+  "name": "Marchés",
+  "f": {
+   "kind": "Direction"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "dir-retail-stations-service",
+  "type": "actor",
+  "name": "Retail – Stations-service",
+  "f": {
+   "kind": "Direction"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "dir-gazelec",
+  "type": "actor",
+  "name": "GazElec",
+  "f": {
+   "kind": "Direction"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "dir-filiales-de-detail",
+  "type": "actor",
+  "name": "Filiales de détail",
+  "f": {
+   "kind": "Direction"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "dir-filiales-cvc",
+  "type": "actor",
+  "name": "Filiales CVC",
+  "f": {
+   "kind": "Direction"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "dir-achat",
+  "type": "actor",
+  "name": "Achat",
+  "f": {
+   "kind": "Direction"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "dir-services-support",
+  "type": "actor",
+  "name": "Services Support",
+  "f": {
+   "kind": "Direction"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "dir-business-development",
+  "type": "actor",
+  "name": "Business Development",
+  "f": {
+   "kind": "Direction"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "dir-dsi",
+  "type": "actor",
+  "name": "DSI",
+  "f": {
+   "kind": "Direction"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "dir-technique-hsse-rse",
+  "type": "actor",
+  "name": "Technique HSSE – RSE",
+  "f": {
+   "kind": "Direction"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "dir-direction-financiere",
+  "type": "actor",
+  "name": "Direction financière",
+  "f": {
+   "kind": "Direction"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-direction-commerce",
+  "type": "actor",
+  "name": "Direction Commerce",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-commerce"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-cpa",
+  "type": "actor",
+  "name": "CPA",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-commerce"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-c2e",
+  "type": "actor",
+  "name": "C2E",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-commerce"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-administration-garage",
+  "type": "actor",
+  "name": "Administration Garage",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-commerce"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-direction-detail",
+  "type": "actor",
+  "name": "Direction Détail",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-commerce-detail"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-animation-ct",
+  "type": "actor",
+  "name": "Animation CT",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-commerce-detail"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-adv-detail",
+  "type": "actor",
+  "name": "ADV Détail",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-commerce-detail"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-agence-de-bordeaux",
+  "type": "actor",
+  "name": "Agence de Bordeaux",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-commerce-detail"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-agence-de-bayonne",
+  "type": "actor",
+  "name": "Agence de Bayonne",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-commerce-detail"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-agence-de-narbonne",
+  "type": "actor",
+  "name": "Agence de Narbonne",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-commerce-detail"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-agence-de-perpignan",
+  "type": "actor",
+  "name": "Agence de Perpignan",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-commerce-detail"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-agence-de-carcassonne",
+  "type": "actor",
+  "name": "Agence de Carcassonne",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-commerce-detail"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-agence-de-lyon",
+  "type": "actor",
+  "name": "Agence de Lyon",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-commerce-detail"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-agence-de-montpellier-et-paris",
+  "type": "actor",
+  "name": "Agence de Montpellier & Paris",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-commerce-detail"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-agence-de-marseille",
+  "type": "actor",
+  "name": "Agence de Marseille",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-commerce-detail"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-agence-de-toulouse",
+  "type": "actor",
+  "name": "Agence de Toulouse",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-commerce-detail"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-direction-wholesale",
+  "type": "actor",
+  "name": "Direction Wholesale",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-wholesale"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-professionnels-et-transporteurs",
+  "type": "actor",
+  "name": "Professionnels & Transporteurs",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-wholesale"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-gms-et-revendeurs",
+  "type": "actor",
+  "name": "GMS & Revendeurs",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-wholesale"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-dispatch",
+  "type": "actor",
+  "name": "Dispatch",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-wholesale"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-direction-retail",
+  "type": "actor",
+  "name": "Direction Retail",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-retail-stations-service"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-stations-autoroutieres-region-nord",
+  "type": "actor",
+  "name": "Stations autoroutières – Région Nord",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-retail-stations-service"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-stations-autoroutieres-region-sud",
+  "type": "actor",
+  "name": "Stations autoroutières – Région Sud",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-retail-stations-service"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-stations-routieres",
+  "type": "actor",
+  "name": "Stations routières",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-retail-stations-service"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-developpement-commercial-retail",
+  "type": "actor",
+  "name": "Développement commercial Retail",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-retail-stations-service"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-support-retail",
+  "type": "actor",
+  "name": "Support Retail",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-retail-stations-service"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-cartes",
+  "type": "actor",
+  "name": "Cartes",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-retail-stations-service"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-direction-gazelec",
+  "type": "actor",
+  "name": "Direction GazElec",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-gazelec"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-support-gazelec",
+  "type": "actor",
+  "name": "Support GazElec",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-gazelec"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-agence-gazelec-pole-vente",
+  "type": "actor",
+  "name": "Agence GazElec – Pôle Vente",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-gazelec"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-agence-gazelec-pole-ventes-partenaires",
+  "type": "actor",
+  "name": "Agence GazElec – Pôle Ventes Partenaires",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-gazelec"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-agence-gazelec-pole-suivi-client",
+  "type": "actor",
+  "name": "Agence GazElec – Pôle Suivi Client",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-gazelec"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-agence-gazelec-back-office",
+  "type": "actor",
+  "name": "Agence GazElec – Back Office",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-gazelec"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-direction-filiales-de-detail",
+  "type": "actor",
+  "name": "Direction Filiales de détail",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-filiales-de-detail"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-adv-filiales",
+  "type": "actor",
+  "name": "ADV Filiales",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-filiales-de-detail"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-alegri",
+  "type": "actor",
+  "name": "Alegri",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-filiales-de-detail"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-aubac",
+  "type": "actor",
+  "name": "Aubac",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-filiales-de-detail"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-beziat",
+  "type": "actor",
+  "name": "Béziat",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-filiales-de-detail"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-combustibles-de-cerdagne",
+  "type": "actor",
+  "name": "Combustibles de Cerdagne",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-filiales-de-detail"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-geraud-tampier",
+  "type": "actor",
+  "name": "Géraud-Tampier",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-filiales-de-detail"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-combustibles-31",
+  "type": "actor",
+  "name": "Combustibles 31",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-filiales-de-detail"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-orceyre",
+  "type": "actor",
+  "name": "Orceyre",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-filiales-de-detail"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-tpdt",
+  "type": "actor",
+  "name": "TPDT",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-filiales-de-detail"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-tfz",
+  "type": "actor",
+  "name": "TFZ",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-filiales-de-detail"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-boissonnade",
+  "type": "actor",
+  "name": "Boissonnade",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-filiales-de-detail"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-plantier",
+  "type": "actor",
+  "name": "Plantier",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-filiales-de-detail"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-recoules",
+  "type": "actor",
+  "name": "Recoules",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-filiales-de-detail"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-rossignol",
+  "type": "actor",
+  "name": "Rossignol",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-filiales-de-detail"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-direction-filiales-cvc",
+  "type": "actor",
+  "name": "Direction Filiales CVC",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-filiales-cvc"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-aneo",
+  "type": "actor",
+  "name": "Anéo",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-filiales-cvc"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-france-habitat-enr",
+  "type": "actor",
+  "name": "France Habitat EnR",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-filiales-cvc"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-global-ethic-delta",
+  "type": "actor",
+  "name": "Global Ethic Delta",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-filiales-cvc"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-neel-fraisse",
+  "type": "actor",
+  "name": "Neel Fraisse",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-filiales-cvc"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-jean-et-barthes",
+  "type": "actor",
+  "name": "Jean & Barthes",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-filiales-cvc"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-direction-achat",
+  "type": "actor",
+  "name": "Direction Achat",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-achat"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-achats-energies",
+  "type": "actor",
+  "name": "Achats énergies",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-achat"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-back-office-achat",
+  "type": "actor",
+  "name": "Back Office Achat",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-achat"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-approvisionnements",
+  "type": "actor",
+  "name": "Approvisionnements",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-achat"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-declarations",
+  "type": "actor",
+  "name": "Déclarations",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-achat"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-direction-services-support",
+  "type": "actor",
+  "name": "Direction Services Support",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-services-support"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-juridique",
+  "type": "actor",
+  "name": "Juridique",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-services-support"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-communication",
+  "type": "actor",
+  "name": "Communication",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-services-support"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-marketing",
+  "type": "actor",
+  "name": "Marketing",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-services-support"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-web",
+  "type": "actor",
+  "name": "Web",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-services-support"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-ressources-humaines",
+  "type": "actor",
+  "name": "Ressources humaines",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-services-support"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-services-generaux",
+  "type": "actor",
+  "name": "Services généraux",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-services-support"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-direction-dsi",
+  "type": "actor",
+  "name": "Direction DSI",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-dsi"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-developpement-dsi",
+  "type": "actor",
+  "name": "Développement (DSI)",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-dsi"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-exploitation",
+  "type": "actor",
+  "name": "Exploitation",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-dsi"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-cellule-process-et-methode",
+  "type": "actor",
+  "name": "Cellule Process & Méthode",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-dsi"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-cellule-data",
+  "type": "actor",
+  "name": "Cellule Data",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-dsi"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-direction-technique-hsse-rse",
+  "type": "actor",
+  "name": "Direction Technique HSSE – RSE",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-technique-hsse-rse"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-hsse-rse",
+  "type": "actor",
+  "name": "HSSE – RSE",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-technique-hsse-rse"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-technique-back-office",
+  "type": "actor",
+  "name": "Technique – Back Office",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-technique-hsse-rse"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-technique-maintenance",
+  "type": "actor",
+  "name": "Technique – Maintenance",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-technique-hsse-rse"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-comptabilite",
+  "type": "actor",
+  "name": "Comptabilité",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-direction-financiere"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-stocks",
+  "type": "actor",
+  "name": "Stocks",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-direction-financiere"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-comptabilite-bancaire",
+  "type": "actor",
+  "name": "Comptabilité bancaire",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-direction-financiere"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-tresorerie-corporate",
+  "type": "actor",
+  "name": "Trésorerie Corporate",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-direction-financiere"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-flux-stations",
+  "type": "actor",
+  "name": "Flux stations",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-direction-financiere"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-controle-de-gestion",
+  "type": "actor",
+  "name": "Contrôle de gestion",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-direction-financiere"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "org-credit-clients",
+  "type": "actor",
+  "name": "Crédit clients",
+  "f": {
+   "kind": "Équipe",
+   "parent": "dir-direction-financiere"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "ent-dynergies-sas",
+  "type": "actor",
+  "name": "Dynergies SAS",
+  "f": {
+   "kind": "Société du groupe",
+   "registration": "RCS 488 120 478",
+   "country": "France",
+   "consolidation": "Holding"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "ent-dyneff-sas",
+  "type": "actor",
+  "name": "Dyneff SAS",
+  "f": {
+   "kind": "Société du groupe",
+   "registration": "RCS 305 800 997",
+   "country": "France",
+   "ownership": 100,
+   "consolidation": "Intégration globale"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "ent-dyneff-retail-sas",
+  "type": "actor",
+  "name": "Dyneff Retail SAS",
+  "f": {
+   "kind": "Société du groupe",
+   "registration": "RCS 483 456 349",
+   "country": "France",
+   "ownership": 100,
+   "consolidation": "Intégration globale"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "ent-natgas-france-sas",
+  "type": "actor",
+  "name": "natGAS France SAS",
+  "f": {
+   "kind": "Société du groupe",
+   "registration": "RCS 539 986 885",
+   "country": "France",
+   "ownership": 100,
+   "consolidation": "Intégration globale"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "ent-dyneff-espana",
+  "type": "actor",
+  "name": "Dyneff España",
+  "f": {
+   "kind": "Société du groupe",
+   "registration": "CIF B-48-503-585",
+   "country": "Espagne",
+   "ownership": 100,
+   "consolidation": "Intégration globale"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "ent-dyneff-trading",
+  "type": "actor",
+  "name": "Dyneff Trading",
+  "f": {
+   "kind": "Société du groupe",
+   "registration": "CIF B-55-023-303",
+   "country": "Espagne",
+   "ownership": 100,
+   "consolidation": "Intégration globale"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "ent-dppln-sas",
+  "type": "actor",
+  "name": "DPPLN SAS",
+  "f": {
+   "kind": "Société du groupe",
+   "registration": "RCS 392 587 259",
+   "country": "France",
+   "ownership": 100,
+   "consolidation": "Intégration globale"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "ent-tp-distribution-sarl",
+  "type": "actor",
+  "name": "TP Distribution Sarl",
+  "f": {
+   "kind": "Société du groupe",
+   "registration": "RCS 487 475 055",
+   "country": "France",
+   "ownership": 100,
+   "consolidation": "Intégration globale"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "ent-compagnie-parisienne-des-asphaltes-cpa",
+  "type": "actor",
+  "name": "Compagnie Parisienne des Asphaltes (CPA)",
+  "f": {
+   "kind": "Société du groupe",
+   "registration": "RCS 789 034 915",
+   "country": "France",
+   "ownership": 100,
+   "consolidation": "Intégration globale"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "ent-kalandr-sas",
+  "type": "actor",
+  "name": "Kalandr SAS",
+  "f": {
+   "kind": "Société du groupe",
+   "registration": "RCS 993 264 654",
+   "country": "France",
+   "ownership": 80,
+   "consolidation": "Intégration globale"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "ent-travaux-forestiers-zaplotny-tfz",
+  "type": "actor",
+  "name": "Travaux Forestiers Zaplotny (TFZ)",
+  "f": {
+   "kind": "Société du groupe",
+   "registration": "RCS 449 668 151",
+   "country": "France",
+   "ownership": 100,
+   "consolidation": "Intégration globale"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "ent-orceyre-sas",
+  "type": "actor",
+  "name": "Orceyre SAS",
+  "f": {
+   "kind": "Société du groupe",
+   "registration": "RCS 493 415 095",
+   "country": "France",
+   "ownership": 100,
+   "consolidation": "Intégration globale"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "ent-aubac-sas",
+  "type": "actor",
+  "name": "Aubac SAS",
+  "f": {
+   "kind": "Société du groupe",
+   "registration": "RCS 388 955 130",
+   "country": "France",
+   "ownership": 100,
+   "consolidation": "Intégration globale"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "ent-boissonnade-sas",
+  "type": "actor",
+  "name": "Boissonnade SAS",
+  "f": {
+   "kind": "Société du groupe",
+   "country": "France",
+   "ownership": 100,
+   "consolidation": "Intégration globale"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "ent-abc-carburants-sas",
+  "type": "actor",
+  "name": "ABC Carburants SAS",
+  "f": {
+   "kind": "Société du groupe",
+   "registration": "RCS 453 346 009",
+   "country": "France",
+   "ownership": 100,
+   "consolidation": "Intégration globale"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "ent-combustibles-de-cerdagne-sas",
+  "type": "actor",
+  "name": "Combustibles de Cerdagne SAS",
+  "f": {
+   "kind": "Société du groupe",
+   "registration": "RCS 833 442 304",
+   "country": "France",
+   "ownership": 100,
+   "consolidation": "Intégration globale"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "ent-geraud-tampier-sas",
+  "type": "actor",
+  "name": "Géraud Tampier SAS",
+  "f": {
+   "kind": "Société du groupe",
+   "registration": "RCS 593 536 941",
+   "country": "France",
+   "ownership": 100,
+   "consolidation": "Intégration globale"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "ent-rossignol-sas",
+  "type": "actor",
+  "name": "Rossignol SAS",
+  "f": {
+   "kind": "Société du groupe",
+   "registration": "RCS 353 908 593",
+   "country": "France",
+   "ownership": 100,
+   "consolidation": "Intégration globale"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "ent-plantier-sas",
+  "type": "actor",
+  "name": "Plantier SAS",
+  "f": {
+   "kind": "Société du groupe",
+   "registration": "RCS 844 763 490",
+   "country": "France",
+   "ownership": 100,
+   "consolidation": "Intégration globale"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "ent-david-recoules-sas",
+  "type": "actor",
+  "name": "David Recoules SAS",
+  "f": {
+   "kind": "Société du groupe",
+   "registration": "RCS 323 931 535",
+   "country": "France",
+   "ownership": 100,
+   "consolidation": "Intégration globale"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "ent-alegri-sas",
+  "type": "actor",
+  "name": "Alegri SAS",
+  "f": {
+   "kind": "Société du groupe",
+   "registration": "RCS 429 004 554",
+   "country": "France",
+   "ownership": 100,
+   "consolidation": "Intégration globale"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "ent-combustibles-31-sas",
+  "type": "actor",
+  "name": "Combustibles 31 SAS",
+  "f": {
+   "kind": "Société du groupe",
+   "registration": "RCS 478 283 625",
+   "country": "France",
+   "ownership": 100,
+   "consolidation": "Intégration globale"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "ent-aneo",
+  "type": "actor",
+  "name": "Aneo",
+  "f": {
+   "kind": "Société du groupe",
+   "registration": "RCS 508 250 321",
+   "country": "France",
+   "ownership": 85,
+   "consolidation": "Intégration globale"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "ent-neel-fraisse",
+  "type": "actor",
+  "name": "Neel Fraisse",
+  "f": {
+   "kind": "Société du groupe",
+   "registration": "RCS 434 865 291",
+   "country": "France",
+   "ownership": 100,
+   "consolidation": "Intégration globale"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "ent-global-ethic-delta",
+  "type": "actor",
+  "name": "Global'Ethic Delta",
+  "f": {
+   "kind": "Société du groupe",
+   "country": "France",
+   "ownership": 100,
+   "consolidation": "Intégration globale"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "ent-fjb-sas",
+  "type": "actor",
+  "name": "FJB SAS",
+  "f": {
+   "kind": "Société du groupe",
+   "country": "France",
+   "ownership": 60,
+   "consolidation": "Intégration globale"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "ent-jean-et-barthes-entreprise",
+  "type": "actor",
+  "name": "Jean & Barthes Entreprise",
+  "f": {
+   "kind": "Société du groupe",
+   "country": "France",
+   "ownership": 100,
+   "consolidation": "Intégration globale"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "ent-france-habitat-enr-sas",
+  "type": "actor",
+  "name": "France Habitat EnR SAS",
+  "f": {
+   "kind": "Société du groupe",
+   "registration": "RCS 528 703 648",
+   "country": "France",
+   "ownership": 100,
+   "consolidation": "Intégration globale"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "ent-france-habitat-tech-sas",
+  "type": "actor",
+  "name": "France Habitat Tech SAS",
+  "f": {
+   "kind": "Société du groupe",
+   "country": "France",
+   "ownership": 100,
+   "consolidation": "Intégration globale"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "ent-depots-petroliers-de-fos",
+  "type": "actor",
+  "name": "Dépôts Pétroliers de Fos",
+  "f": {
+   "kind": "Société du groupe",
+   "registration": "RCS 637 180 886",
+   "country": "France",
+   "ownership": 9.67,
+   "consolidation": "Mise en équivalence"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "ent-stockages-petroliers-du-rhone-spr",
+  "type": "actor",
+  "name": "Stockages Pétroliers du Rhône (SPR)",
+  "f": {
+   "kind": "Société du groupe",
+   "registration": "RCS 419 383 625",
+   "country": "France",
+   "ownership": 16.65,
+   "consolidation": "Mise en équivalence"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "ent-eppln-sas",
+  "type": "actor",
+  "name": "EPPLN SAS",
+  "f": {
+   "kind": "Société du groupe",
+   "registration": "RCS 533 727 004",
+   "country": "France",
+   "ownership": 50,
+   "consolidation": "Mise en équivalence"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ },
+ {
+  "id": "ent-bois-energie-des-territoires-beta",
+  "type": "actor",
+  "name": "Bois Energie des Territoires (BETA)",
+  "f": {
+   "kind": "Société du groupe",
+   "registration": "RCS 807 975 669",
+   "country": "France",
+   "ownership": 29.92,
+   "consolidation": "Mise en équivalence"
+  },
+  "createdAt": "2026-11-25T00:00:00.000Z",
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "source": "import"
+ }
+]

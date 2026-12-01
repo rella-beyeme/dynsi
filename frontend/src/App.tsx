@@ -1,0 +1,278 @@
+import React, { Suspense, lazy, useEffect, useMemo, useState } from "react";
+import { useStore } from "./model/store";
+import { TYPES } from "./model/schema";
+import type { EntityType } from "./model/types";
+import { Icon, Modal, Toast, setOpener } from "./ui/kit";
+import { EntityPanel, EditForm } from "./ui/EntityPanel";
+import { go, useRoute, type Page } from "./ui/nav";
+import { DEMO, ROLE_LABEL, api } from "./api";
+import Dashboard from "./pages/Dashboard";
+import Referential from "./pages/Referential";
+import MapExplorer from "./pages/MapExplorer";
+import Compliance from "./pages/Compliance";
+import Risks from "./pages/Risks";
+import Vendors from "./pages/Vendors";
+import Discovery from "./pages/Discovery";
+import Journal from "./pages/Journal";
+import Settings from "./pages/Settings";
+import Costs from "./pages/Costs";
+import Usage from "./pages/Usage";
+
+const Studio = lazy(() => import("./pages/Studio"));
+
+const NAV: { id: Page; label: string; icon: string; section?: string }[] = [
+  { id: "accueil", label: "Tableau de bord", icon: "LayoutDashboard" },
+  { id: "referentiel", label: "Référentiel SI", icon: "Library", section: "Cartographier" },
+  { id: "usages", label: "Qui utilise quoi ?", icon: "Grid3x3" },
+  { id: "carto", label: "Cartographie", icon: "Network" },
+  { id: "studio", label: "Studio de schémas", icon: "PenTool" },
+  { id: "decouverte", label: "Découverte", icon: "Radar" },
+  { id: "couts", label: "Coûts & dépendances", icon: "Coins", section: "Piloter" },
+  { id: "conformite", label: "Conformité NIS 2", icon: "ShieldCheck" },
+  { id: "risques", label: "Risques", icon: "ShieldAlert" },
+  { id: "fournisseurs", label: "Fournisseurs", icon: "Handshake" },
+  { id: "journal", label: "Journal d'audit", icon: "History", section: "Administrer" },
+  { id: "parametres", label: "Paramètres", icon: "Settings" },
+];
+
+export default function App() {
+  const route = useRoute();
+  const db = useStore((s) => s.db);
+  const canWrite = useStore((s) => s.canWrite);
+  const [openId, setOpenId] = useState<string>();
+  const [creating, setCreating] = useState<{ type: EntityType; f?: Record<string, any>; name?: string } | null>(null);
+  const [palette, setPalette] = useState(false);
+
+  useEffect(() => { setOpener((id) => setOpenId(id)); }, []);
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPalette(true);
+      }
+    };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, []);
+  // ouverture de création depuis n'importe quelle page
+  useEffect(() => {
+    (window as any).__create = (type: EntityType, f?: Record<string, any>, name?: string) => setCreating({ type, f, name });
+  }, []);
+
+  const pending = db.discovery.filter((d) => d.status === "À qualifier").length;
+  const toValidate = Object.values(db.entities).filter((e) => e.type === "application" && e.f.validation === "À valider").length;
+  const isStudio = route.page === "studio";
+
+  let page: React.ReactNode;
+  switch (route.page) {
+    case "referentiel":
+      page = <Referential params={route.params} />;
+      break;
+    case "usages":
+      page = <Usage params={route.params} />;
+      break;
+    case "carto":
+      page = <MapExplorer params={route.params} onOpen={setOpenId} />;
+      break;
+    case "studio":
+      page = (
+        <Suspense fallback={<div className="loading">Chargement du Studio…</div>}>
+          <Studio params={route.params} />
+        </Suspense>
+      );
+      break;
+    case "couts":
+      page = <Costs />;
+      break;
+    case "conformite":
+      page = <Compliance />;
+      break;
+    case "risques":
+      page = <Risks />;
+      break;
+    case "fournisseurs":
+      page = <Vendors />;
+      break;
+    case "decouverte":
+      page = <Discovery />;
+      break;
+    case "journal":
+      page = <Journal />;
+      break;
+    case "parametres":
+      page = <Settings />;
+      break;
+    default:
+      page = <Dashboard />;
+  }
+
+  return (
+    <div className="app">
+      <aside className="sidebar">
+        <div className="brand" onClick={() => go("accueil")}>
+          <img src={DEMO ? "./logo.png" : "/logo.png"} alt="Dyneff" className="brand-logo" />
+          <div>
+            <div className="brand-n">
+              Dyn<b>SI</b>
+            </div>
+            <div className="brand-s">Cartographie du SI</div>
+          </div>
+        </div>
+        <nav>
+          {NAV.map((n) => (
+            <React.Fragment key={n.id}>
+              {n.section && <div className="nav-sec">{n.section}</div>}
+              <button className={`nav-i ${route.page === n.id ? "on" : ""}`} onClick={() => go(n.id)}>
+                <Icon name={n.icon} size={17} />
+                <span>{n.label}</span>
+                {n.id === "decouverte" && pending > 0 && <span className="nav-badge">{pending}</span>}
+                {n.id === "accueil" && toValidate > 0 && canWrite("validate") && <span className="nav-badge" title="Déclarations à valider">{toValidate}</span>}
+              </button>
+            </React.Fragment>
+          ))}
+        </nav>
+        <div className="side-foot">
+          <div className="muted small">{DEMO ? "Démonstration : données gardées dans ce navigateur" : "Dyneff · DSI"}</div>
+        </div>
+      </aside>
+
+      <div className="main">
+        <header className="topbar">
+          <button className="search" onClick={() => setPalette(true)}>
+            <Icon name="Search" />
+            <span>Rechercher une solution, un serveur, un service…</span>
+            <kbd>Ctrl K</kbd>
+          </button>
+          <span className="grow" />
+          {canWrite() && <NewMenu onPick={(t) => setCreating({ type: t })} />}
+          <UserMenu />
+        </header>
+        <div className={`content ${isStudio ? "full" : ""}`}>{page}</div>
+      </div>
+
+      {openId && <EntityPanel key={openId} id={openId} onClose={() => setOpenId(undefined)} />}
+      {creating && (
+        <Modal title={creating.type === "application" && useStore.getState().role() === "declarant" ? "Déclarer une solution" : `Nouveau : ${TYPES[creating.type].label.toLowerCase()}`} onClose={() => setCreating(null)} wide>
+          <EditForm e={{ type: creating.type, name: creating.name || "", f: creating.f || {} }} onDone={() => setCreating(null)} onCreated={(id) => setOpenId(id)} />
+        </Modal>
+      )}
+      {palette && <Palette onClose={() => setPalette(false)} onOpen={(id) => (setOpenId(id), setPalette(false))} />}
+      <Toast />
+    </div>
+  );
+}
+
+function NewMenu({ onPick }: { onPick: (t: EntityType) => void }) {
+  const [open, setOpen] = useState(false);
+  const canWrite = useStore((s) => s.canWrite);
+  return (
+    <div className="dropdown">
+      <button className="btn btn-primary" onClick={() => setOpen(!open)}>
+        <Icon name="Plus" /> Nouveau
+      </button>
+      {open && (
+        <div className="menu" onMouseLeave={() => setOpen(false)}>
+          {(["application", "process", "infra", "data", "flow", "actor", "site", "vendor", "risk"] as EntityType[]).filter((t) => canWrite(t)).map((t) => (
+            <button key={t} onClick={() => (onPick(t), setOpen(false))}>
+              <Icon name={TYPES[t].icon} size={15} style={{ color: TYPES[t].color }} />
+              {TYPES[t].label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Palette({ onClose, onOpen }: { onClose: () => void; onOpen: (id: string) => void }) {
+  const db = useStore((s) => s.db);
+  const [q, setQ] = useState("");
+  const [i, setI] = useState(0);
+  const results = useMemo(() => {
+    const n = q.toLowerCase().trim();
+    const ents = Object.values(db.entities)
+      .filter((e) => !n || e.name.toLowerCase().includes(n) || (e.code || "").toLowerCase().includes(n) || (e.f.hostname || "").toLowerCase().includes(n) || (e.f.ip || "").includes(n))
+      .slice(0, 12)
+      .map((e) => ({ id: e.id, label: e.name, sub: TYPES[e.type].label, icon: TYPES[e.type].icon, color: TYPES[e.type].color, run: () => onOpen(e.id) }));
+    const pages = NAV.filter((p) => !n || p.label.toLowerCase().includes(n)).map((p) => ({ id: p.id, label: p.label, sub: "Aller à", icon: p.icon, color: "#64748b", run: () => (go(p.id), onClose()) }));
+    return [...ents, ...pages].slice(0, 16);
+  }, [q, db.entities]);
+  return (
+    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="palette">
+        <div className="palette-in">
+          <Icon name="Search" />
+          <input
+            autoFocus
+            value={q}
+            placeholder="Nom, code, nom d'hôte, IP…"
+            onChange={(e) => (setQ(e.target.value), setI(0))}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") onClose();
+              if (e.key === "ArrowDown") setI((x) => Math.min(x + 1, results.length - 1));
+              if (e.key === "ArrowUp") setI((x) => Math.max(x - 1, 0));
+              if (e.key === "Enter") results[i]?.run();
+            }}
+          />
+        </div>
+        <div className="palette-r">
+          {results.map((r, k) => (
+            <button key={r.id + k} className={k === i ? "on" : ""} onMouseEnter={() => setI(k)} onClick={r.run}>
+              <Icon name={r.icon} size={16} style={{ color: r.color }} />
+              <span className="grow">{r.label}</span>
+              <span className="muted small">{r.sub}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const DEMO_USERS: [string, keyof typeof ROLE_LABEL][] = [
+  ["Rémi (Méthodes & Process)", "admin"],
+  ["Raphaël (Infrastructure)", "editor"],
+  ["Contributeur Qualité", "business"],
+  ["Référent GazElec (déclarant)", "declarant"],
+  ["Lecteur", "reader"],
+];
+
+function UserMenu() {
+  const db = useStore((s) => s.db);
+  const setUser = useStore((s) => s.setUser);
+  const me = useStore((s) => s.me);
+  const [open, setOpen] = useState(false);
+  const logout = async () => {
+    await api.post("/auth/logout").catch(() => {});
+    location.href = "/login";
+  };
+  return (
+    <div className="dropdown">
+      <button className="user" onClick={() => setOpen(!open)} title={DEMO ? "Utilisateur de démonstration" : me?.username}>
+        <div className="avatar">{(me?.display_name || db.currentUser || "?").slice(0, 1)}</div>
+        <span className="user-n">
+          {me?.display_name || db.currentUser}
+          {me && <small>{ROLE_LABEL[me.role]} · {{ entra: "Microsoft", ad: "Active Directory", dev: "Démo" }[me.auth_source]}</small>}
+          {DEMO && <small>{ROLE_LABEL[db.demoRole || "admin"]} · démo</small>}
+        </span>
+      </button>
+      {open && DEMO && (
+        <div className="menu" onMouseLeave={() => setOpen(false)}>
+          <div className="menu-t">Tester un autre profil</div>
+          {DEMO_USERS.map(([u, r]) => (
+            <button key={u} onClick={() => (setUser(u), setOpen(false))} className={db.currentUser === u ? "on" : ""}>
+              <Icon name="Users" size={15} /> {u.replace(/ \(.*\)$/, "")} — {ROLE_LABEL[r]}
+            </button>
+          ))}
+        </div>
+      )}
+      {open && !DEMO && (
+        <div className="menu" onMouseLeave={() => setOpen(false)}>
+          <button onClick={logout}>
+            <Icon name="LogOut" size={15} /> Se déconnecter
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

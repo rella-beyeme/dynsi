@@ -1,0 +1,357 @@
+import React, { useState } from "react";
+import { useStore } from "../model/store";
+import type { EntityType, FieldDef, FieldType } from "../model/types";
+import { FIELDS, TYPES } from "../model/schema";
+import { Badge, Btn, Card, Icon, fmtDate } from "../ui/kit";
+import { DEMO, ROLE_LABEL, api } from "../api";
+import { useEffect } from "react";
+
+const FT: { v: FieldType; l: string }[] = [
+  { v: "text", l: "Texte" },
+  { v: "textarea", l: "Texte long" },
+  { v: "number", l: "Nombre" },
+  { v: "date", l: "Date" },
+  { v: "bool", l: "Oui / Non" },
+  { v: "select", l: "Liste de choix" },
+  { v: "url", l: "Lien" },
+];
+
+export default function Settings() {
+  const db = useStore((s) => s.db);
+  const setCF = useStore((s) => s.setCustomFields);
+  const setUser = useStore((s) => s.setUser);
+  const reset = useStore((s) => s.reset);
+  const importDB = useStore((s) => s.importDB);
+  const notify = useStore((s) => s.notify);
+  const [type, setType] = useState<EntityType>("application");
+  const [label, setLabel] = useState("");
+  const [ft, setFt] = useState<FieldType>("text");
+  const [opts, setOpts] = useState("");
+  const [group, setGroup] = useState("Personnalisé");
+  const [armed, setArmed] = useState<null | "starter" | "example">(null);
+  const [jsonBox, setJsonBox] = useState<null | "in" | "out">(null);
+  const [paste, setPaste] = useState("");
+  const loadJson = (text: string) => {
+    try {
+      const d = JSON.parse(text);
+      if (d.version !== 4 || !d.entities) throw new Error();
+      importDB(d);
+      setJsonBox(null);
+      setPaste("");
+      notify("Données importées");
+    } catch {
+      notify("Ce n'est pas un export DynSI valide", "err");
+    }
+  };
+  const custom = db.customFields[type] || [];
+  const me = useStore((s) => s.me);
+  const isAdmin = DEMO || me?.role === "admin";
+
+  const addField = () => {
+    if (!label.trim()) return;
+    const key = "cf_" + label.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+    if ([...FIELDS[type], ...custom].some((f) => f.key === key)) return notify("Un champ porte déjà ce nom", "err");
+    const f: FieldDef = { key, label: label.trim(), type: ft, group, options: ft === "select" ? opts.split(/[;,\n]/).map((s) => s.trim()).filter(Boolean) : undefined };
+    setCF(type, [...custom, f]);
+    setLabel("");
+    setOpts("");
+    notify(`Champ « ${f.label} » ajouté au modèle ${TYPES[type].label}`);
+  };
+
+  return (
+    <div className="page">
+      <div className="page-h">
+        <div>
+          <h1>Paramètres</h1>
+          <p className="muted">Modèle de données, utilisateurs et sauvegarde.</p>
+        </div>
+      </div>
+      <div className="grid-2">
+        <Card title="Champs personnalisés">
+          <p className="muted small">Ajoutez vos propres attributs sans développement : ils apparaissent dans les fiches, les formulaires, l'import et l'export.</p>
+          <div className="row wrap gap-s">
+            {(Object.keys(TYPES) as EntityType[]).map((t) => (
+              <button key={t} className={`chip ${type === t ? "on" : ""}`} onClick={() => setType(t)}>
+                {TYPES[t].label} {(db.customFields[t] || []).length > 0 && <b>· {(db.customFields[t] || []).length}</b>}
+              </button>
+            ))}
+          </div>
+          <ul className="linklist mt-m">
+            {FIELDS[type].map((f) => (
+              <li key={f.key} className="muted">
+                <Icon name="Lock" size={12} /> {f.label} <span className="small">({FT.find((x) => x.v === f.type)?.l || f.type})</span>
+              </li>
+            ))}
+            {custom.map((f) => (
+              <li key={f.key}>
+                <Icon name="SlidersHorizontal" size={12} /> <b>{f.label}</b> <Badge>{FT.find((x) => x.v === f.type)?.l}</Badge> <span className="muted small">{f.group}</span>
+                <span className="grow" />
+                <button className="icon-btn sm" onClick={() => setCF(type, custom.filter((x) => x.key !== f.key))}>
+                  <Icon name="Trash2" size={13} />
+                </button>
+              </li>
+            ))}
+          </ul>
+          <div className="form-grid mt-m">
+            <label>
+              Libellé
+              <input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="ex. Coût annuel" />
+            </label>
+            <label>
+              Type
+              <select value={ft} onChange={(e) => setFt(e.target.value as FieldType)}>
+                {FT.map((x) => (
+                  <option key={x.v} value={x.v}>
+                    {x.l}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Onglet
+              <input value={group} onChange={(e) => setGroup(e.target.value)} />
+            </label>
+            {ft === "select" && (
+              <label className="span3">
+                Valeurs (séparées par « ; »)
+                <input value={opts} onChange={(e) => setOpts(e.target.value)} />
+              </label>
+            )}
+          </div>
+          <Btn kind="primary" icon="Plus" onClick={addField} className="mt-s" disabled={!isAdmin} title={isAdmin ? undefined : "Réservé aux administrateurs"}>
+            Ajouter le champ
+          </Btn>
+        </Card>
+        <div className="stack">
+          {DEMO ? (
+            <>
+          <Card title="Utilisateur courant (démonstration)">
+            <p className="muted small">Changez de profil pour tester les droits : administrateur, contributeur (DSI), contributeur métier (couche métier), déclarant (déclare ses solutions, validées ensuite par la DSI), lecteur. En production, l'identité vient d'Entra ID ou de l'AD.</p>
+            <select value={db.currentUser} onChange={(e) => setUser(e.target.value)}>
+              {[
+                ["Rémi (Méthodes & Process)", "Administrateur"],
+                ["Raphaël (Infrastructure)", "Contributeur (DSI)"],
+                ["Contributeur Qualité", "Contributeur métier"],
+                ["Référent GazElec (déclarant)", "Déclarant"],
+                ["Lecteur", "Lecteur"],
+              ].map(([u, r]) => (
+                <option key={u} value={u}>
+                  {u} — {r}
+                </option>
+              ))}
+            </select>
+          </Card>
+          <Card title="Sauvegarde & échange">
+            <p className="muted small">
+              En démonstration, les données restent dans ce navigateur. Après l'atelier, exportez-les : l'export se recharge ici, ou dans la version installée (Paramètres → Importer un export de la démo).
+            </p>
+            <div className="row wrap gap-s">
+              <Btn
+                icon="Download"
+                onClick={() => {
+                  try {
+                    const a = document.createElement("a");
+                    a.href = URL.createObjectURL(new Blob([JSON.stringify(db, null, 2)], { type: "application/json" }));
+                    a.download = `dynsi-export-${new Date().toISOString().slice(0, 10)}.json`;
+                    a.click();
+                  } catch {
+                    /* téléchargement bloqué : utiliser l'affichage */
+                  }
+                }}
+              >
+                Exporter tout (fichier)
+              </Btn>
+              <Btn icon="Copy" onClick={() => setJsonBox(jsonBox === "out" ? null : "out")}>
+                Afficher l'export à copier
+              </Btn>
+              <label className="btn">
+                <Icon name="Upload" /> Importer un fichier
+                <input
+                  type="file"
+                  accept=".json"
+                  hidden
+                  onChange={async (e) => {
+                    const f = e.target.files?.[0];
+                    if (!f) return;
+                    loadJson(await f.text());
+                  }}
+                />
+              </label>
+              <Btn icon="ClipboardPaste" onClick={() => setJsonBox(jsonBox === "in" ? null : "in")}>
+                Coller un export
+              </Btn>
+            </div>
+            {jsonBox === "out" && (
+              <div className="mt-s">
+                <p className="muted small">Si le téléchargement est bloqué : cliquez dans le cadre, sélectionnez tout (Ctrl+A), copiez (Ctrl+C) et collez dans un fichier texte.</p>
+                <textarea readOnly rows={8} className="json-box" value={JSON.stringify(db)} onFocus={(e) => e.currentTarget.select()} />
+              </div>
+            )}
+            {jsonBox === "in" && (
+              <div className="mt-s stack">
+                <textarea rows={6} className="json-box" placeholder="Collez ici le contenu d'un export DynSI" value={paste} onChange={(e) => setPaste(e.target.value)} />
+                <div>
+                  <Btn kind="primary" icon="Check" onClick={() => loadJson(paste)} disabled={!paste.trim()}>
+                    Charger ces données
+                  </Btn>
+                </div>
+              </div>
+            )}
+          </Card>
+          <Card title="Repartir de zéro">
+            <p className="muted small">
+              <b>Référentiel de départ</b> : les outils cités par la DSI et les fonctions à outiller, à confirmer en atelier. <b>Exemple complet</b> : un jeu fictif très renseigné, pour montrer toutes les fonctions (coûts, impacts, conformité…).
+            </p>
+            <div className="row wrap gap-s">
+              <Btn kind="danger" icon="RotateCcw" onClick={() => (armed === "starter" ? (reset("starter"), setArmed(null), notify("Référentiel de départ rechargé", "warn")) : setArmed("starter"))}>
+                {armed === "starter" ? "Confirmer : tout effacer et recharger" : "Recharger le référentiel de départ"}
+              </Btn>
+              <Btn icon="Presentation" onClick={() => (armed === "example" ? (reset("example"), setArmed(null), notify("Exemple fictif chargé", "warn")) : setArmed("example"))}>
+                {armed === "example" ? "Confirmer : remplacer par l'exemple" : "Charger l'exemple fictif complet"}
+              </Btn>
+            </div>
+          </Card>
+            </>
+          ) : (
+            isAdmin && (
+              <>
+                <UsersAdmin />
+                <ImportExport />
+              </>
+            )
+          )}
+          <Card title="Intégration cible">
+            <ul className="plain small">
+              <li>
+                <b>Back-end</b> : API Node.js/Express, PostgreSQL 16, Docker Compose (même socle que DynProject).
+              </li>
+              <li>
+                <b>Base</b> : journal d'audit et versions de schémas protégés par la base elle-même (aucune modification possible).
+              </li>
+              <li>
+                <b>Connecteurs</b> : tâches planifiées côté serveur (vCenter, Graph/Defender, Darktrace, Talend/n8n, SNMP) qui alimentent la file « Découverte ».
+              </li>
+              <li>
+                <b>Authentification</b> : SSO Entra ID et AD local (LDAPS) ; rôles issus des groupes.
+              </li>
+            </ul>
+          </Card>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function UsersAdmin() {
+  const me = useStore((s) => s.me);
+  const notify = useStore((s) => s.notify);
+  const [rows, setRows] = useState<any[]>([]);
+  const load = () => api.get("/api/admin/users").then(setRows).catch((e) => notify(e.message, "err"));
+  useEffect(() => {
+    load();
+  }, []);
+  const update = async (u: any, patch: any) => {
+    try {
+      await api.patch(`/api/admin/users/${u.id}`, patch);
+      notify("Droits mis à jour (journalisé)");
+      load();
+    } catch (e: any) {
+      notify(e.message, "err");
+    }
+  };
+  return (
+    <Card title="Utilisateurs & droits">
+      <p className="muted small">Les rôles viennent des groupes AD ou des rôles d'application Entra ID à chaque connexion. Cochez « Figé » pour conserver un rôle attribué à la main. Désactiver un compte coupe immédiatement sa session.</p>
+      <table className="tbl compact">
+        <thead>
+          <tr>
+            <th>Utilisateur</th>
+            <th>Source</th>
+            <th>Rôle</th>
+            <th>Figé</th>
+            <th>Actif</th>
+            <th>Dernière connexion</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((u) => (
+            <tr key={u.id} style={{ opacity: u.active ? 1 : 0.5 }}>
+              <td>
+                <b>{u.display_name || u.username}</b>
+                <div className="muted small">{u.username}</div>
+              </td>
+              <td className="small">{({ entra: "Microsoft Entra ID", ad: "Active Directory", dev: "Démo" } as any)[u.auth_source]}</td>
+              <td>
+                <select value={u.role} disabled={u.id === me?.id} onChange={(e) => update(u, { role: e.target.value, role_locked: true })}>
+                  {Object.entries(ROLE_LABEL).map(([k, l]) => (
+                    <option key={k} value={k}>
+                      {l}
+                    </option>
+                  ))}
+                </select>
+              </td>
+              <td>
+                <input type="checkbox" checked={u.role_locked} disabled={u.id === me?.id} onChange={(e) => update(u, { role_locked: e.target.checked })} />
+              </td>
+              <td>
+                <input type="checkbox" checked={u.active} disabled={u.id === me?.id} onChange={(e) => update(u, { active: e.target.checked })} />
+              </td>
+              <td className="small">{fmtDate(u.last_login_at, true)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </Card>
+  );
+}
+
+
+/** Reprise d'un export de la démonstration (atelier) dans la version installée. */
+function ImportExport() {
+  const notify = useStore((s) => s.notify);
+  const bootstrap = useStore((s) => s.bootstrap);
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<string>();
+  const send = async (raw: string) => {
+    let d: any;
+    try {
+      d = JSON.parse(raw);
+      if (!d.entities) throw new Error();
+    } catch {
+      return notify("Ce n'est pas un export DynSI valide", "err");
+    }
+    setBusy(true);
+    try {
+      const r: any = await api.post("/api/admin/import", { entities: d.entities, relations: d.relations || [] });
+      setResult(`${r.created} objets créés, ${r.updated} mis à jour, ${r.skipped} ignorés, ${r.relations} liens ajoutés.${r.errors?.length ? " Erreurs : " + r.errors.join(" ; ") : ""}`);
+      setText("");
+      await bootstrap();
+      notify("Export repris");
+    } catch (e: any) {
+      notify(e.message || "Import impossible", "err");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Card title="Reprendre un export de la démonstration">
+      <p className="muted small">
+        Pour récupérer ce qui a été saisi dans la démonstration (Paramètres → Exporter) : les objets et les liens sont ajoutés, ou mis à jour s'ils existent déjà. L'opération est inscrite au journal d'audit.
+      </p>
+      <div className="row gap-s wrap">
+        <label className="btn">
+          <Icon name="Upload" /> Choisir le fichier exporté
+          <input type="file" accept=".json" hidden onChange={async (e) => e.target.files?.[0] && send(await e.target.files[0].text())} />
+        </label>
+      </div>
+      <textarea className="json-box mt-s" rows={4} placeholder="… ou collez ici le contenu de l'export" value={text} onChange={(e) => setText(e.target.value)} />
+      <div className="row gap-s mt-s">
+        <Btn kind="primary" icon="Check" disabled={!text.trim() || busy} onClick={() => send(text)}>
+          Reprendre ces données
+        </Btn>
+      </div>
+      {result && <p className="small mt-s">{result}</p>}
+    </Card>
+  );
+}
