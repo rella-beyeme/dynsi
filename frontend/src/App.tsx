@@ -17,6 +17,7 @@ import Journal from "./pages/Journal";
 import Settings from "./pages/Settings";
 import Costs from "./pages/Costs";
 import Usage from "./pages/Usage";
+import { ChangePasswordForm } from "./pages/Login";
 
 const Studio = lazy(() => import("./pages/Studio"));
 
@@ -242,6 +243,8 @@ function UserMenu() {
   const setUser = useStore((s) => s.setUser);
   const me = useStore((s) => s.me);
   const [open, setOpen] = useState(false);
+  const [pwOpen, setPwOpen] = useState(false);
+  const notify = useStore((s) => s.notify);
   const logout = async () => {
     await api.post("/auth/logout").catch(() => {});
     location.href = "/login";
@@ -252,7 +255,7 @@ function UserMenu() {
         <div className="avatar">{(me?.display_name || db.currentUser || "?").slice(0, 1)}</div>
         <span className="user-n">
           {me?.display_name || db.currentUser}
-          {me && <small>{ROLE_LABEL[me.role]} · {{ entra: "Microsoft", ad: "Active Directory", dev: "Démo" }[me.auth_source]}</small>}
+          {me && <small>{ROLE_LABEL[me.role]} · {{ entra: "Microsoft", ad: "Active Directory", dev: "Démo", local: "Compte DynSI" }[me.auth_source]}</small>}
           {DEMO && <small>{ROLE_LABEL[db.demoRole || "admin"]} · démo</small>}
         </span>
       </button>
@@ -268,10 +271,20 @@ function UserMenu() {
       )}
       {open && !DEMO && (
         <div className="menu" onMouseLeave={() => setOpen(false)}>
+          {me?.auth_source === "local" && (
+            <button onClick={() => (setPwOpen(true), setOpen(false))}>
+              <Icon name="KeyRound" size={15} /> Changer mon mot de passe
+            </button>
+          )}
           <button onClick={logout}>
             <Icon name="LogOut" size={15} /> Se déconnecter
           </button>
         </div>
+      )}
+      {pwOpen && (
+        <Modal title="Changer mon mot de passe" onClose={() => setPwOpen(false)}>
+          <ChangePasswordForm email={me?.username} onDone={() => (setPwOpen(false), notify("Mot de passe changé. Vos autres sessions ont été fermées."))} onCancel={() => setPwOpen(false)} />
+        </Modal>
       )}
     </div>
   );

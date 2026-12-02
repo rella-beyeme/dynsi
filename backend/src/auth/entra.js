@@ -69,6 +69,7 @@ export async function handleCallback(session, query) {
 
 export function mapRole(claims, roles) {
   const has = (list) => list.some((r) => claims.includes(r));
+  if (has(roles.superadmin || [])) return "superadmin";
   if (has(roles.admin)) return "admin";
   if (has(roles.editor)) return "editor";
   if (has(roles.business)) return "business";

@@ -19,7 +19,7 @@ interface Row {
 export default function Journal() {
   const db = useStore((s) => s.db);
   const me = useStore((s) => s.me);
-  const isAdmin = !DEMO && me?.role === "admin";
+  const isAdmin = !DEMO && (me?.role === "admin" || me?.role === "superadmin");
   const [q, setQ] = useState("");
   const [action, setAction] = useState("");
   const [server, setServer] = useState<Row[] | null>(null);

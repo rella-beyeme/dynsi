@@ -1,17 +1,57 @@
 import express from "express";
 import { q } from "../db.js";
 import { audit } from "../audit.js";
-import { requireRole } from "../security.js";
+import { requireRole, ROLES, ROLE_NAMES } from "../security.js";
+import { hashPassword, generatePassword } from "../auth/password.js";
 import { tx } from "../db.js";
 import { cleanFields } from "./data.js";
 
-const ACTION_FR = { login: "connexion", logout: "déconnexion", login_failed: "échec de connexion", login_refused: "connexion refusée" };
+const ACTION_FR = { login: "connexion", logout: "déconnexion", login_failed: "échec de connexion", login_refused: "connexion refusée", password_changed: "mot de passe changé", password_failed: "échec changement de mot de passe", account_created: "compte créé", password_reset: "mot de passe réinitialisé" };
 export const adminRouter = express.Router();
 adminRouter.use(requireRole("admin"));
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
 adminRouter.get("/users", wrap(async (req, res) => {
-  res.json((await q("SELECT id, username, auth_source, display_name, email, role, role_locked, active, last_login_at, created_at FROM app_user ORDER BY active DESC, display_name")).rows);
+  res.json((await q(`SELECT id, username, auth_source, display_name, email, role, role_locked, active, last_login_at, created_at,
+      must_change_password, is_test, (locked_until IS NOT NULL AND locked_until > now()) AS locked
+    FROM app_user ORDER BY active DESC, display_name`)).rows);
+}));
+
+/** Seul un super administrateur gère les comptes administrateurs et super administrateurs. */
+const canManage = (me, targetRole, newRole) =>
+  me.role === "superadmin" || (ROLES[targetRole || "reader"] < ROLES.admin && ROLES[newRole || "reader"] < ROLES.admin);
+const EMAIL = /^[^\s@]{1,100}@[^\s@]{1,100}\.[^\s@]{2,20}$/;
+
+/** Création d'un compte local : mot de passe provisoire affiché une seule fois, à changer à la 1re connexion. */
+adminRouter.post("/users/local", wrap(async (req, res) => {
+  const b = req.body || {};
+  const email = String(b.email || "").trim().toLowerCase();
+  const name = String(b.display_name || "").trim().slice(0, 120) || email;
+  const role = ROLE_NAMES.includes(b.role) ? b.role : "reader";
+  if (!EMAIL.test(email)) return res.status(400).json({ error: "Adresse e-mail invalide" });
+  if (!canManage(req.session.user, null, role)) return res.status(403).json({ error: "Seul un super administrateur peut créer un compte administrateur" });
+  if ((await q("SELECT 1 FROM app_user WHERE auth_source='local' AND lower(username)=$1", [email])).rowCount) return res.status(409).json({ error: "Un compte local existe déjà avec cet e-mail" });
+  const temp = generatePassword();
+  const u = (await q(
+    `INSERT INTO app_user (username, auth_source, display_name, email, role, role_locked, password_hash, must_change_password, is_test)
+     VALUES ($1,'local',$2,$1,$3,true,$4,true,$5) RETURNING id, username, display_name, role`,
+    [email, name, role, await hashPassword(temp), !!b.is_test]
+  )).rows[0];
+  await audit(req, "account_created", "app_user", u.id, { text: `Compte local, rôle ${role}${b.is_test ? " (test)" : ""}` }, name);
+  res.status(201).json({ ...u, temporary_password: temp });
+}));
+
+/** Nouveau mot de passe provisoire (compte local) : déverrouille et ferme les sessions ouvertes. */
+adminRouter.post("/users/:id/reset-password", wrap(async (req, res) => {
+  const id = Number(req.params.id);
+  const u = (await q("SELECT * FROM app_user WHERE id=$1", [id])).rows[0];
+  if (!u || u.auth_source !== "local") return res.status(400).json({ error: "Seuls les comptes locaux ont un mot de passe DynSI" });
+  if (!canManage(req.session.user, u.role, u.role)) return res.status(403).json({ error: "Seul un super administrateur peut réinitialiser un compte administrateur" });
+  const temp = generatePassword();
+  await q("UPDATE app_user SET password_hash=$2, must_change_password=true, failed_logins=0, locked_until=NULL WHERE id=$1", [id, await hashPassword(temp)]);
+  await q(`DELETE FROM "session" WHERE sess->'user'->>'id' = $1`, [String(id)]);
+  await audit(req, "password_reset", "app_user", id, { text: "Mot de passe provisoire généré" }, u.display_name || u.username);
+  res.json({ id, temporary_password: temp });
 }));
 
 adminRouter.patch("/users/:id", wrap(async (req, res) => {
@@ -20,7 +60,8 @@ adminRouter.patch("/users/:id", wrap(async (req, res) => {
   const before = (await q("SELECT * FROM app_user WHERE id=$1", [id])).rows[0];
   if (!before) return res.status(404).json({ error: "Utilisateur introuvable" });
   const b = req.body || {};
-  const role = ["admin", "editor", "business", "reader"].includes(b.role) ? b.role : before.role;
+  const role = ROLE_NAMES.includes(b.role) ? b.role : before.role;
+  if (!canManage(req.session.user, before.role, role)) return res.status(403).json({ error: "Seul un super administrateur peut modifier un compte administrateur" });
   const locked = typeof b.role_locked === "boolean" ? b.role_locked : before.role_locked;
   const active = typeof b.active === "boolean" ? b.active : before.active;
   const u = (await q("UPDATE app_user SET role=$2, role_locked=$3, active=$4 WHERE id=$1 RETURNING *", [id, role, locked, active])).rows[0];

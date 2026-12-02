@@ -5,9 +5,11 @@ export const DEMO = import.meta.env.VITE_DEMO === "true";
 
 export class ApiError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  code?: string;
+  constructor(status: number, message: string, code?: string) {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -23,7 +25,8 @@ async function call(method: string, url: string, body?: unknown) {
     throw new ApiError(401, "Session expirée");
   }
   const data = res.headers.get("content-type")?.includes("json") ? await res.json() : null;
-  if (!res.ok) throw new ApiError(res.status, data?.error || `Erreur ${res.status}`);
+  if (res.status === 403 && data?.code === "PASSWORD_CHANGE") window.dispatchEvent(new CustomEvent("dynsi:password"));
+  if (!res.ok) throw new ApiError(res.status, data?.error || `Erreur ${res.status}`, data?.code);
   return data;
 }
 
@@ -40,8 +43,9 @@ export interface Me {
   username: string;
   display_name: string;
   email?: string;
-  role: "admin" | "editor" | "business" | "declarant" | "reader";
-  auth_source: "entra" | "ad" | "dev";
+  role: "superadmin" | "admin" | "editor" | "business" | "declarant" | "reader";
+  auth_source: "entra" | "ad" | "dev" | "local";
+  must_change?: boolean;
 }
 
-export const ROLE_LABEL: Record<Me["role"], string> = { admin: "Administrateur", editor: "Contributeur (DSI)", business: "Contributeur métier", declarant: "Déclarant", reader: "Lecteur" };
+export const ROLE_LABEL: Record<Me["role"], string> = { superadmin: "Super administrateur", admin: "Administrateur", editor: "Contributeur (DSI)", business: "Contributeur métier", declarant: "Déclarant", reader: "Lecteur" };

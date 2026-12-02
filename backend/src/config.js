@@ -24,6 +24,8 @@ export const config = {
   seedStarter: bool(env.SEED_STARTER, true),
   seedDemo: bool(env.SEED_DEMO),
   firstUserAdmin: bool(env.FIRST_USER_ADMIN, true),
+  // Comptes locaux (e-mail + mot de passe), gérés par les administrateurs dans DynSI
+  localAuth: bool(env.LOCAL_AUTH, true),
   defaultRole: env.DEFAULT_ROLE || "", // '' = accès refusé sans groupe ; 'reader' = lecteur par défaut
   db: {
     host: env.POSTGRES_HOST || "db",
@@ -41,6 +43,7 @@ export const config = {
     redirectUri: `${publicUrl}/auth/entra/callback`,
     // Rôles d'application (recommandé) ou ID d'objet de groupes, séparés par « ; »
     roles: {
+      superadmin: list(env.ENTRA_SUPERADMIN || "DynSI.SuperAdmin"),
       admin: list(env.ENTRA_ADMIN || "DynSI.Admin"),
       editor: list(env.ENTRA_EDITOR || "DynSI.Editor"),
       business: list(env.ENTRA_BUSINESS || "DynSI.Business"),
@@ -59,6 +62,7 @@ export const config = {
     tlsVerify: bool(env.LDAP_TLS_VERIFY, true),
     ca: env.LDAP_CA_FILE && fs.existsSync(env.LDAP_CA_FILE) ? fs.readFileSync(env.LDAP_CA_FILE) : undefined,
     groups: {
+      superadmin: list(env.LDAP_GROUP_SUPERADMIN),
       admin: list(env.LDAP_GROUP_ADMIN),
       editor: list(env.LDAP_GROUP_EDITOR),
       business: list(env.LDAP_GROUP_BUSINESS),
@@ -80,7 +84,7 @@ export function checkConfig() {
   const errors = [];
   if (!config.sessionSecret || config.sessionSecret.length < 32) errors.push("SESSION_SECRET doit faire au moins 32 caractères");
   if (!config.db.password && config.production) errors.push("POSTGRES_PASSWORD manquant");
-  if (config.production && !config.entra.enabled && !config.ldap.enabled) errors.push("Aucune méthode de connexion : configurez Entra ID et/ou LDAP");
+  if (config.production && !config.entra.enabled && !config.ldap.enabled && !config.localAuth) errors.push("Aucune méthode de connexion : activez les comptes locaux, Entra ID et/ou LDAP");
   if (config.ldap.enabled && config.ldap.url.startsWith("ldap://") && config.production)
     console.warn("[config] LDAP sans TLS : utilisez ldaps:// (636) en production");
   return errors;

@@ -26,12 +26,14 @@ Successeur de DynDraw : le dessin n'est plus la base de données. Chaque forme d
 
 - **Stack** : PostgreSQL 16 · API Node.js/Express · front React (Vite) servi par nginx · Docker Compose
 - **Connexion** : SSO Microsoft Entra ID **et** Active Directory local (LDAPS), au choix sur l'écran de connexion
-- **Droits** : Administrateur, Contributeur, Contributeur métier, Déclarant, Lecteur, attribués à partir des groupes AD ou des rôles Entra
+- **Connexion** : Microsoft Entra ID (SSO), Active Directory (LDAPS) et comptes locaux DynSI (e-mail + mot de passe haché par scrypt, à changer à la première connexion, verrouillage après 5 erreurs)
+- **Droits** : Super administrateur, Administrateur, Contributeur, Contributeur métier, Déclarant, Lecteur, attribués à partir des groupes AD, des rôles Entra ou à la main pour les comptes locaux
 - **Studio** : Excalidraw `0.18.0-9c2e462` (build de la branche principale du 24/11/2026, plus récent que la version stable 0.18.1), épinglé à cette version exacte
 
 | Rôle | Peut faire |
 |---|---|
-| Administrateur | Tout, plus utilisateurs et droits, champs personnalisés, journal complet et export |
+| Administrateur | Tout, plus utilisateurs et droits (hors comptes administrateurs), comptes locaux, champs personnalisés, journal complet et export |
+| Super administrateur | Tout, y compris créer, modifier et réinitialiser les comptes administrateurs |
 | Contributeur | Créer et modifier tous les objets, liens, évaluations, schémas ; valider une version de schéma et les déclarations |
 | Contributeur métier | Couche métier uniquement : processus, acteurs, données, et leurs liens ; dessiner |
 | Déclarant | Déclarer les solutions de son service (fiche « À valider »), les modifier ou les retirer tant que la DSI ne les a pas validées ; consulter le reste |

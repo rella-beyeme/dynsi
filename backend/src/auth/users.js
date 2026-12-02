@@ -11,7 +11,7 @@ export async function upsertUser(p) {
 
   let role = existing?.role_locked ? existing.role : p.role || config.defaultRole || null;
   if (!existing?.role_locked && config.firstUserAdmin) {
-    const admins = Number((await q("SELECT count(*) FROM app_user WHERE role='admin' AND active")).rows[0].count);
+    const admins = Number((await q("SELECT count(*) FROM app_user WHERE role IN ('admin','superadmin') AND active")).rows[0].count);
     if (admins === 0) role = "admin";
   }
   if (!role) return { error: "Vous n'appartenez à aucun groupe autorisé pour DynSI. Demandez l'accès à la DSI." };
@@ -28,4 +28,4 @@ export async function upsertUser(p) {
   return { user: r.rows[0] };
 }
 
-export const sessionUser = (u) => ({ id: u.id, username: u.username, display_name: u.display_name, email: u.email, role: u.role, auth_source: u.auth_source });
+export const sessionUser = (u) => ({ id: u.id, username: u.username, display_name: u.display_name, email: u.email, role: u.role, auth_source: u.auth_source, must_change: !!u.must_change_password });

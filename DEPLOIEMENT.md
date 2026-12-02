@@ -368,6 +368,40 @@ sudo journalctl -u caddy --since "5 min ago" | tail -20     # pas d'erreur de ce
 
 ---
 
+## Comptes locaux, super administrateur et comptes de test
+
+En plus de Microsoft et de l'AD, DynSI gère ses propres comptes : **e-mail + mot de passe**. Le mot de passe est haché (jamais stocké en clair) et le compte se verrouille 15 minutes après 5 erreurs. Le même formulaire de connexion accepte un e-mail de compte DynSI ou un identifiant Windows.
+
+**Premier super administrateur** (sur le serveur, dans `/opt/dynsi`) :
+
+```bash
+docker compose exec backend node src/cli.js superadmin prenom.nom@dyneff.fr "Prénom Nom"
+```
+
+Le mot de passe provisoire s'affiche **une seule fois**. À la première connexion, DynSI demande d'en choisir un nouveau : 12 caractères minimum et 3 types de caractères parmi minuscules, majuscules, chiffres et symboles.
+
+**Comptes de test**, un par rôle, `test.<rôle>@dynsi.local` :
+
+```bash
+docker compose exec backend node src/cli.js comptes-test          # affiche les 6 mots de passe
+docker compose exec backend node src/cli.js desactiver-tests      # après les tests
+```
+
+**Mot de passe perdu** :
+- les comptes se réinitialisent dans *Paramètres → Utilisateurs & droits → Nouveau mot de passe* ;
+- si plus personne ne peut se connecter : `docker compose exec backend node src/cli.js reinitialiser prenom.nom@dyneff.fr`.
+
+| Rôle | Peut |
+|---|---|
+| Super administrateur | Tout, dont gérer les comptes administrateurs |
+| Administrateur | Tout, dont créer et réinitialiser les comptes non administrateurs |
+| Contributeur (DSI) | Modifier tout le référentiel, valider les déclarations |
+| Contributeur métier | Processus, acteurs, données et leurs liens ; dessiner |
+| Déclarant | Déclarer les solutions de son service |
+| Lecteur | Consulter |
+
+Chaque création de compte, réinitialisation, changement de mot de passe, erreur et verrouillage est inscrit au journal d'audit.
+
 ## Mettre à jour
 
 Sur votre poste, après une modification : `git add -A && git commit -m "…" && git push`.
@@ -409,7 +443,8 @@ Les évolutions de la base s'appliquent toutes seules au démarrage.
 | AD : « Annuaire AD injoignable » | Nom DNS, port 636 ou certificat | `docker compose exec backend getent hosts dc01.dyneff.local` ; test `openssl s_client` de l'étape 5A ; `certs/ca-interne.pem` présent |
 | AD : identifiants refusés alors qu'ils sont bons | Compte de service ou `LDAP_BASE_DN` incorrects | Vérifier `LDAP_BIND_DN` / `LDAP_BIND_PASSWORD` ; voir `docker compose logs backend` |
 | AD : connexion OK mais « aucun droit » | L'utilisateur n'est dans aucun groupe `GG_DynSI_*` | L'ajouter au groupe (DN exact dans `.env`) |
-| `install.sh` s'arrête sur « Aucune méthode de connexion » | Bloc AD et bloc Entra incomplets | Compléter au moins l'un des deux |
+| `install.sh` s'arrête sur « Aucune méthode de connexion » | `LOCAL_AUTH=false` et blocs AD et Entra incomplets | Remettre `LOCAL_AUTH=true` ou compléter l'AD ou Entra |
+| « Compte verrouillé après plusieurs erreurs » | 5 mots de passe faux | Attendre 15 min, ou *Nouveau mot de passe* dans Paramètres |
 | Construction bloquée sur `npm ci` ou téléchargement d'image | Accès Internet ou proxy | Voir l'encadré proxy de l'étape 2.2 |
 | Caddy : erreur de certificat Let's Encrypt | Serveur non joignable depuis Internet | Utiliser le cas B (certificat interne) ou C |
 | Caddy : `502 Bad Gateway` | DynSI arrêté ou pas encore prêt | `./scripts/status.sh` |
@@ -417,7 +452,7 @@ Les évolutions de la base s'appliquent toutes seules au démarrage.
 
 ## Sécurité, en bref
 
-- `.env` (droits 600) et `certs/` ne sont jamais versionnés ; aucun mot de passe utilisateur n'est stocké (vérifié par l'AD ou Microsoft).
+- `.env` (droits 600) et `certs/` ne sont jamais versionnés. Les mots de passe AD et Microsoft ne passent jamais par la base ; ceux des comptes locaux y sont seulement hachés (scrypt, sel aléatoire).
 - La base n'est joignable que par l'API (réseau Docker interne) ; le front n'écoute que sur `127.0.0.1`, derrière Caddy en HTTPS.
 - Chaque connexion, modification, export, reprise de données et changement de droits est tracé dans le journal d'audit, non modifiable.
 - À faire : renouveler le secret Entra avant son expiration, et tester une restauration une fois par trimestre (`./scripts/restore.sh` sur un serveur de test).

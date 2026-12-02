@@ -30,7 +30,9 @@ case "$url" in
   *)         err "PUBLIC_URL manquante ou invalide"; problems=1 ;;
 esac
 [ "${url%/}" = "$url" ] || { err "PUBLIC_URL ne doit pas finir par « / »"; problems=1; }
-entra=0; ldap=0
+entra=0; ldap=0; local=1
+[ "$(envval LOCAL_AUTH)" = "false" ] && local=0
+[ $local = 1 ] && ok "Comptes locaux DynSI activés (e-mail + mot de passe)"
 [ -n "$(envval ENTRA_TENANT_ID)" ] && [ -n "$(envval ENTRA_CLIENT_ID)" ] && [ -n "$(envval ENTRA_CLIENT_SECRET)" ] && entra=1
 [ -n "$(envval LDAP_URL)" ] && [ -n "$(envval LDAP_BASE_DN)" ] && ldap=1
 [ $entra = 1 ] && ok "Connexion Microsoft Entra ID configurée"
@@ -41,7 +43,7 @@ if [ $ldap = 1 ]; then
     warn "certs/ca-interne.pem absent : la vérification du certificat LDAPS échouera (DEPLOIEMENT.md, étape 5)"
   fi
 fi
-[ $entra = 1 ] || [ $ldap = 1 ] || { err "Aucune méthode de connexion : remplissez Entra ID et/ou l'AD dans .env"; problems=1; }
+[ $entra = 1 ] || [ $ldap = 1 ] || [ $local = 1 ] || { err "Aucune méthode de connexion : comptes locaux, Entra ID et/ou AD dans .env"; problems=1; }
 [ "$(envval SEED_DEMO)" = "true" ] && warn "SEED_DEMO=true : des données fictives seront chargées"
 [ $problems = 0 ] || { err "Corrigez .env puis relancez ce script."; exit 1; }
 
@@ -54,7 +56,10 @@ docker compose ps --format 'table {{.Service}}\t{{.Status}}'
 cat <<TXT
 
 Prochaines étapes :
-  • Ouvrez $url — la première personne qui se connecte devient administratrice.
+  • Créez votre compte super administrateur (mot de passe provisoire affiché une fois) :
+      docker compose exec backend node src/cli.js superadmin prenom.nom@dyneff.fr "Prénom Nom"
+  • Comptes de test, un par rôle :  docker compose exec backend node src/cli.js comptes-test
+  • Ouvrez $url et connectez-vous.
   • Planifiez la sauvegarde quotidienne :  (crontab -l 2>/dev/null; echo "30 2 * * * $ROOT/scripts/backup.sh >> $ROOT/backups/backup.log 2>&1") | crontab -
   • Mise à jour plus tard :  ./scripts/update.sh
 TXT

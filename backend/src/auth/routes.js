@@ -6,6 +6,7 @@ import { q } from "../db.js";
 import * as entra from "./entra.js";
 import * as ldap from "./ldap.js";
 import { upsertUser, sessionUser } from "./users.js";
+import { verifyPassword, hashPassword, passwordProblem, LOCK_AFTER, LOCK_MINUTES } from "./password.js";
 
 export const authRouter = express.Router();
 
@@ -31,7 +32,7 @@ function openSession(req, user) {
 }
 
 authRouter.get("/providers", (req, res) => {
-  res.json({ entra: config.entra.enabled, ad: config.ldap.enabled, dev: config.devLogin, adDomain: config.ldap.domain || null });
+  res.json({ entra: config.entra.enabled, ad: config.ldap.enabled, local: config.localAuth, dev: config.devLogin, adDomain: config.ldap.domain || null });
 });
 
 authRouter.get("/me", (req, res) => {
@@ -68,10 +69,75 @@ authRouter.get("/entra/callback", async (req, res) => {
   }
 });
 
+// ---- Formulaire unique : compte local (e-mail) puis, sinon, Active Directory ----
+const GENERIC = "Identifiant ou mot de passe incorrect.";
+authRouter.post("/login", loginLimiter, async (req, res) => {
+  const login = String(req.body?.login || "").trim().slice(0, 200);
+  const password = String(req.body?.password || "");
+  if (!login || !password) return res.status(400).json({ error: "Identifiant et mot de passe requis." });
+
+  const local = config.localAuth ? (await q("SELECT * FROM app_user WHERE auth_source='local' AND lower(username)=lower($1)", [login])).rows[0] : null;
+  if (local || (config.localAuth && !config.ldap.enabled)) return localLogin(req, res, local, login, password);
+  if (config.ldap.enabled) return adLogin(req, res, login, password);
+  return res.status(401).json({ error: GENERIC });
+});
+
+async function localLogin(req, res, u, login, password) {
+  // Calcul fait même si le compte n'existe pas : même durée de réponse
+  const ok = await verifyPassword(password, u?.password_hash);
+  const fail = async (motif, msg = GENERIC, status = 401) => {
+    await audit(req, "login_failed", "app_user", u?.id ?? null, { username: login, source: "local", motif }, u?.display_name || login);
+    return res.status(status).json({ error: msg });
+  };
+  if (!u) return fail("compte inconnu");
+  if (u.locked_until && new Date(u.locked_until) > new Date()) {
+    const min = Math.ceil((new Date(u.locked_until) - Date.now()) / 60000);
+    return fail("compte verrouillé", `Compte verrouillé après plusieurs erreurs. Réessayez dans ${min} min ou demandez une réinitialisation.`, 423);
+  }
+  if (!ok) {
+    const n = u.failed_logins + 1;
+    const lock = n >= LOCK_AFTER;
+    await q("UPDATE app_user SET failed_logins=$2, locked_until=$3 WHERE id=$1", [u.id, lock ? 0 : n, lock ? new Date(Date.now() + LOCK_MINUTES * 60000) : null]);
+    if (lock) await audit(req, "verrouillage", "app_user", u.id, { username: u.username, text: `${LOCK_AFTER} erreurs : verrouillé ${LOCK_MINUTES} min` }, u.display_name || u.username);
+    return fail("mot de passe incorrect");
+  }
+  if (!u.active) return fail("compte désactivé", "Compte désactivé dans DynSI. Contactez la DSI.", 403);
+  const fresh = (await q("UPDATE app_user SET failed_logins=0, locked_until=NULL, last_login_at=now() WHERE id=$1 RETURNING *", [u.id])).rows[0];
+  await openSession(req, fresh);
+  await audit(req, "login", "app_user", u.id, { source: "local" }, u.display_name || u.username);
+  res.json(req.session.user);
+}
+
+/** Changement de mot de passe (obligatoire à la première connexion d'un compte local). */
+authRouter.post("/password", loginLimiter, async (req, res) => {
+  const s = req.session?.user;
+  if (!s) return res.status(401).json({ error: "Non connecté" });
+  const u = (await q("SELECT * FROM app_user WHERE id=$1 AND auth_source='local' AND active", [s.id])).rows[0];
+  if (!u) return res.status(400).json({ error: "Seuls les comptes locaux ont un mot de passe DynSI." });
+  const { current, next } = req.body || {};
+  if (!(await verifyPassword(current, u.password_hash))) {
+    await audit(req, "password_failed", "app_user", u.id, { text: "Mot de passe actuel incorrect" }, u.display_name || u.username);
+    return res.status(400).json({ error: "Le mot de passe actuel est incorrect." });
+  }
+  const problem = passwordProblem(next, u.username);
+  if (problem) return res.status(400).json({ error: problem });
+  if (await verifyPassword(next, u.password_hash)) return res.status(400).json({ error: "Choisissez un mot de passe différent de l'actuel." });
+  const fresh = (await q("UPDATE app_user SET password_hash=$2, must_change_password=false, password_changed_at=now() WHERE id=$1 RETURNING *", [u.id, await hashPassword(next)])).rows[0];
+  // Les autres sessions ouvertes avec l'ancien mot de passe sont fermées
+  await q(`DELETE FROM "session" WHERE sess->'user'->>'id' = $1 AND sid <> $2`, [String(u.id), req.sessionID]);
+  req.session.user = sessionUser(fresh);
+  await audit(req, "password_changed", "app_user", u.id, { text: "Mot de passe changé" }, u.display_name || u.username);
+  req.session.save(() => res.json(req.session.user));
+});
+
 // ---- Active Directory local (LDAPS) ----
 authRouter.post("/ad/login", loginLimiter, async (req, res) => {
   if (!config.ldap.enabled) return res.status(404).end();
   const { username, password } = req.body || {};
+  return adLogin(req, res, username, password);
+});
+
+async function adLogin(req, res, username, password) {
   try {
     const profile = await ldap.authenticate(username, password);
     const { user, error } = await upsertUser(profile);
@@ -88,13 +154,13 @@ authRouter.post("/ad/login", loginLimiter, async (req, res) => {
     const msg = /incorrect|désactivé|requis|invalide/.test(e.message) ? e.message : "Annuaire AD injoignable. Contactez la DSI.";
     res.status(401).json({ error: msg });
   }
-});
+}
 
 // ---- Connexion de démonstration (jamais en production) ----
 authRouter.post("/dev/login", async (req, res) => {
   if (!config.devLogin) return res.status(404).end();
-  const role = ["admin", "editor", "business", "declarant", "reader"].includes(req.body?.role) ? req.body.role : "reader";
-  const names = { admin: "Rémi (Méthodes & Process)", editor: "Raphaël (Infrastructure)", business: "Contributeur Qualité", declarant: "Référent GazElec (déclarant)", reader: "Lecteur" };
+  const role = ["superadmin", "admin", "editor", "business", "declarant", "reader"].includes(req.body?.role) ? req.body.role : "reader";
+  const names = { superadmin: "Super administrateur (démo)", admin: "Rémi (Méthodes & Process)", editor: "Raphaël (Infrastructure)", business: "Contributeur Qualité", declarant: "Référent GazElec (déclarant)", reader: "Lecteur" };
   const r = await q(
     `INSERT INTO app_user (username, auth_source, display_name, role, last_login_at) VALUES ($1,'dev',$2,$3, now())
      ON CONFLICT (auth_source, username) DO UPDATE SET role=EXCLUDED.role, last_login_at=now() RETURNING *`,

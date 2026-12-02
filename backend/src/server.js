@@ -53,5 +53,5 @@ await seed();
 await syncSourceFlags();
 scheduleConnectors();
 app.listen(config.port, () => {
-  console.log(`[DynSI] API sur le port ${config.port} — Entra ID : ${config.entra.enabled ? "oui" : "non"}, AD : ${config.ldap.enabled ? "oui" : "non"}${config.devLogin ? ", connexion de démo ACTIVE" : ""}`);
+  console.log(`[DynSI] API sur le port ${config.port} — comptes locaux : ${config.localAuth ? "oui" : "non"}, Entra ID : ${config.entra.enabled ? "oui" : "non"}, AD : ${config.ldap.enabled ? "oui" : "non"}${config.devLogin ? ", connexion de démo ACTIVE" : ""}`);
 });

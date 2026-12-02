@@ -1,7 +1,8 @@
 import { q } from "./db.js";
 import { config } from "./config.js";
 
-export const ROLES = { admin: 4, editor: 3, business: 2, declarant: 1, reader: 1 };
+export const ROLES = { superadmin: 5, admin: 4, editor: 3, business: 2, declarant: 1, reader: 1 };
+export const ROLE_NAMES = ["superadmin", "admin", "editor", "business", "declarant", "reader"];
 /** Le rôle « Contributeur métier » n'écrit que dans la couche métier (cf. échange prestataire). */
 export const BUSINESS_TYPES = ["process", "actor", "data"];
 export const BUSINESS_RELATIONS = ["supports", "responsible", "uses_data"];
@@ -11,11 +12,13 @@ export async function requireAuth(req, res, next) {
   const s = req.session?.user;
   if (!s) return res.status(401).json({ error: "Non connecté" });
   try {
-    const u = (await q("SELECT id, role, active FROM app_user WHERE id=$1", [s.id])).rows[0];
+    const u = (await q("SELECT id, role, active, must_change_password FROM app_user WHERE id=$1", [s.id])).rows[0];
     if (!u || !u.active) {
       req.session.destroy(() => {});
       return res.status(401).json({ error: "Compte désactivé" });
     }
+    // Mot de passe provisoire : rien d'autre n'est accessible tant qu'il n'est pas changé
+    if (u.must_change_password) return res.status(403).json({ error: "Changez votre mot de passe provisoire pour continuer.", code: "PASSWORD_CHANGE" });
     s.role = u.role;
     next();
   } catch (e) {

@@ -57,7 +57,7 @@ interface Store {
   bootstrap(): Promise<void>;
   canWrite(type?: EntityType | "diagram" | "admin" | "validate"): boolean;
   canEdit(e?: Entity): boolean;
-  role(): "admin" | "editor" | "business" | "declarant" | "reader";
+  role(): "superadmin" | "admin" | "editor" | "business" | "declarant" | "reader";
   username(): string;
   validateEntity(id: string): void;
   notify(msg: string, kind?: "ok" | "warn" | "err"): void;
@@ -121,7 +121,7 @@ export const useStore = create<Store>((set, get) => {
     },
     canWrite(type) {
       const role = get().role();
-      if (role === "admin") return true;
+      if (role === "admin" || role === "superadmin") return true;
       if (type === "admin") return false;
       if (role === "editor") return true;
       if (type === "validate") return false;
@@ -132,7 +132,7 @@ export const useStore = create<Store>((set, get) => {
     canEdit(e) {
       if (!e) return false;
       const role = get().role();
-      if (role === "admin" || role === "editor") return true;
+      if (role === "admin" || role === "superadmin" || role === "editor") return true;
       if (role === "business") return ["process", "actor", "data"].includes(e.type);
       if (role === "declarant") return e.type === "application" && e.f.validation === "À valider" && e.f.declaredBy === get().username();
       return false;

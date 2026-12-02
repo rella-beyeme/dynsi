@@ -45,7 +45,7 @@ export default function Settings() {
   };
   const custom = db.customFields[type] || [];
   const me = useStore((s) => s.me);
-  const isAdmin = DEMO || me?.role === "admin";
+  const isAdmin = DEMO || me?.role === "admin" || me?.role === "superadmin";
 
   const addField = () => {
     if (!label.trim()) return;
@@ -246,6 +246,14 @@ function UsersAdmin() {
   const me = useStore((s) => s.me);
   const notify = useStore((s) => s.notify);
   const [rows, setRows] = useState<any[]>([]);
+  const [filter, setFilter] = useState("");
+  const [form, setForm] = useState<{ email: string; display_name: string; role: string; is_test: boolean } | null>(null);
+  const [secret, setSecret] = useState<{ who: string; email: string; password: string } | null>(null);
+  const [armed, setArmed] = useState<number | null>(null);
+  const isSuper = me?.role === "superadmin";
+  // Un administrateur ne gère que les comptes non administrateurs
+  const manageable = (role: string) => isSuper || !["admin", "superadmin"].includes(role);
+  const roles = Object.entries(ROLE_LABEL).filter(([k]) => manageable(k));
   const load = () => api.get("/api/admin/users").then(setRows).catch((e) => notify(e.message, "err"));
   useEffect(() => {
     load();
@@ -259,52 +267,156 @@ function UsersAdmin() {
       notify(e.message, "err");
     }
   };
+  const create = async () => {
+    if (!form) return;
+    try {
+      const r = await api.post("/api/admin/users/local", form);
+      setSecret({ who: r.display_name, email: r.username, password: r.temporary_password });
+      setForm(null);
+      load();
+    } catch (e: any) {
+      notify(e.message, "err");
+    }
+  };
+  const reset = async (u: any) => {
+    if (armed !== u.id) return setArmed(u.id);
+    setArmed(null);
+    try {
+      const r = await api.post(`/api/admin/users/${u.id}/reset-password`);
+      setSecret({ who: u.display_name || u.username, email: u.username, password: r.temporary_password });
+      load();
+    } catch (e: any) {
+      notify(e.message, "err");
+    }
+  };
+  const nq = filter.trim().toLowerCase();
+  const shown = rows.filter((u) => !nq || `${u.display_name} ${u.username}`.toLowerCase().includes(nq));
+  const SOURCE: Record<string, string> = { local: "Compte DynSI", entra: "Microsoft Entra ID", ad: "Active Directory", dev: "Démo" };
   return (
-    <Card title="Utilisateurs & droits">
-      <p className="muted small">Les rôles viennent des groupes AD ou des rôles d'application Entra ID à chaque connexion. Cochez « Figé » pour conserver un rôle attribué à la main. Désactiver un compte coupe immédiatement sa session.</p>
-      <table className="tbl compact">
+    <Card
+      title="Utilisateurs & droits"
+      actions={
+        <button className="btn btn-sm btn-primary" onClick={() => (setForm({ email: "", display_name: "", role: "reader", is_test: false }), setSecret(null))}>
+          <Icon name="UserPlus" size={14} /> Créer un compte
+        </button>
+      }
+    >
+      <p className="muted small">
+        <b>Comptes DynSI</b> : e-mail et mot de passe, créés ici ; le mot de passe provisoire est à changer à la première connexion.
+        <b> Microsoft et Active Directory</b> : le rôle vient des groupes à chaque connexion, sauf s'il est « figé ». Désactiver un compte coupe immédiatement sa session.
+        {!isSuper && " Seul un super administrateur gère les comptes administrateurs."}
+      </p>
+
+      {secret && (
+        <div className="callout ok secret-box">
+          <Icon name="KeyRound" />
+          <div className="grow">
+            <b>Mot de passe provisoire de {secret.who}</b> — affiché une seule fois, à transmettre de façon sûre (pas dans le même message que l'adresse).
+            <div className="secret-line">
+              <span className="muted small">{secret.email}</span>
+              <code>{secret.password}</code>
+              <button className="btn btn-sm" onClick={() => navigator.clipboard?.writeText(secret.password).then(() => notify("Copié"), () => notify("Copie impossible : sélectionnez le texte", "warn"))}>
+                <Icon name="Copy" size={13} /> Copier
+              </button>
+            </div>
+            <span className="muted small">Il devra être changé à la première connexion.</span>
+          </div>
+          <button className="icon-btn sm" aria-label="Fermer" onClick={() => setSecret(null)}>
+            <Icon name="X" size={14} />
+          </button>
+        </div>
+      )}
+
+      {form && (
+        <div className="new-account">
+          <div className="form-grid">
+            <label>
+              <span className="lbl">E-mail *</span>
+              <input autoFocus type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="prenom.nom@dyneff.fr" />
+            </label>
+            <label>
+              <span className="lbl">Nom affiché</span>
+              <input value={form.display_name} onChange={(e) => setForm({ ...form, display_name: e.target.value })} placeholder="Prénom Nom" />
+            </label>
+            <label>
+              <span className="lbl">Rôle</span>
+              <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
+                {roles.map(([k, l]) => (
+                  <option key={k} value={k}>
+                    {l}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <label className="row gap-s small mt-s">
+            <input type="checkbox" checked={form.is_test} onChange={(e) => setForm({ ...form, is_test: e.target.checked })} /> Compte de test (repérable et désactivable en bloc)
+          </label>
+          <div className="row gap-s mt-s">
+            <Btn kind="primary" icon="Check" onClick={create} disabled={!form.email.trim()}>
+              Créer et afficher le mot de passe provisoire
+            </Btn>
+            <Btn onClick={() => setForm(null)}>Annuler</Btn>
+          </div>
+        </div>
+      )}
+
+      <input className="mt-s" placeholder="Rechercher un utilisateur…" value={filter} onChange={(e) => setFilter(e.target.value)} style={{ width: 260 }} />
+      <table className="tbl compact mt-s">
         <thead>
           <tr>
             <th>Utilisateur</th>
-            <th>Source</th>
+            <th>Connexion</th>
             <th>Rôle</th>
             <th>Figé</th>
             <th>Actif</th>
             <th>Dernière connexion</th>
+            <th />
           </tr>
         </thead>
         <tbody>
-          {rows.map((u) => (
-            <tr key={u.id} style={{ opacity: u.active ? 1 : 0.5 }}>
-              <td>
-                <b>{u.display_name || u.username}</b>
-                <div className="muted small">{u.username}</div>
-              </td>
-              <td className="small">{({ entra: "Microsoft Entra ID", ad: "Active Directory", dev: "Démo" } as any)[u.auth_source]}</td>
-              <td>
-                <select value={u.role} disabled={u.id === me?.id} onChange={(e) => update(u, { role: e.target.value, role_locked: true })}>
-                  {Object.entries(ROLE_LABEL).map(([k, l]) => (
-                    <option key={k} value={k}>
-                      {l}
-                    </option>
-                  ))}
-                </select>
-              </td>
-              <td>
-                <input type="checkbox" checked={u.role_locked} disabled={u.id === me?.id} onChange={(e) => update(u, { role_locked: e.target.checked })} />
-              </td>
-              <td>
-                <input type="checkbox" checked={u.active} disabled={u.id === me?.id} onChange={(e) => update(u, { active: e.target.checked })} />
-              </td>
-              <td className="small">{fmtDate(u.last_login_at, true)}</td>
-            </tr>
-          ))}
+          {shown.map((u) => {
+            const self = u.id === me?.id;
+            const locked = self || !manageable(u.role);
+            return (
+              <tr key={u.id} style={{ opacity: u.active ? 1 : 0.5 }}>
+                <td>
+                  <b>{u.display_name || u.username}</b> {u.is_test && <Badge color="#7c3aed">test</Badge>} {u.locked && <Badge color="#EF3125">verrouillé</Badge>}{" "}
+                  {u.must_change_password && <Badge color="#b45309">mot de passe provisoire</Badge>}
+                  <div className="muted small">{u.username}</div>
+                </td>
+                <td className="small">{SOURCE[u.auth_source] || u.auth_source}</td>
+                <td>
+                  <select value={u.role} disabled={locked} onChange={(e) => update(u, { role: e.target.value, role_locked: true })} title={locked && !self ? "Réservé au super administrateur" : undefined}>
+                    {(locked ? Object.entries(ROLE_LABEL) : roles).map(([k, l]) => (
+                      <option key={k} value={k}>
+                        {l}
+                      </option>
+                    ))}
+                  </select>
+                </td>
+                <td>
+                  <input type="checkbox" checked={u.role_locked} disabled={locked || u.auth_source === "local"} onChange={(e) => update(u, { role_locked: e.target.checked })} />
+                </td>
+                <td>
+                  <input type="checkbox" checked={u.active} disabled={locked} onChange={(e) => update(u, { active: e.target.checked })} />
+                </td>
+                <td className="small">{fmtDate(u.last_login_at, true)}</td>
+                <td>
+                  {u.auth_source === "local" && !locked && (
+                    <button className={`btn btn-sm ${armed === u.id ? "btn-danger" : ""}`} onClick={() => reset(u)} onMouseLeave={() => armed === u.id && setArmed(null)}>
+                      <Icon name="KeyRound" size={13} /> {armed === u.id ? "Confirmer" : "Nouveau mot de passe"}
+                    </button>
+                  )}
+                </td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </Card>
   );
 }
-
 
 /** Reprise d'un export de la démonstration (atelier) dans la version installée. */
 function ImportExport() {
