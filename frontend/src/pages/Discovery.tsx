@@ -48,11 +48,15 @@ export default function Discovery() {
   const create = (it: DiscoveryItem) => {
     let id: string | undefined;
     if (it.kind === "vm" || it.kind === "équipement") {
-      const e = upsert({ type: "infra", name: it.label, f: { kind: it.kind === "vm" ? "Machine virtuelle" : "Équipement réseau", hostname: it.hostname, ip: it.ip, status: "Actif", env: "Production" }, description: it.detail, source: "découverte" });
+      // Une sonde remonte aussi la capacité : serveur physique (cœurs, mémoire, disque) ou VM (ressources allouées)
+      const cap = (it as any).capacity as { virtual?: boolean; cpuCores?: number; ramGb?: number; diskGb?: number; os?: string } | undefined;
+      const physical = cap && cap.virtual === false;
+      const capF = cap ? (physical ? { cpuCores: cap.cpuCores, ramGb: cap.ramGb, storageGb: cap.diskGb } : { vcpu: cap.cpuCores, vramGb: cap.ramGb, vdiskGb: cap.diskGb }) : {};
+      const e = upsert({ type: "infra", name: it.label, f: { kind: it.kind === "vm" ? (physical ? "Serveur physique" : "Machine virtuelle") : "Équipement réseau", hostname: it.hostname, ip: it.ip, os: cap?.os, status: "Actif", env: "Production", ...capF }, description: it.detail, source: "découverte" });
       id = e.id;
       if (it.kind === "vm" && db.entities["inf-vsphere"]) addRel("hosted_on", e.id, "inf-vsphere");
     } else if (it.kind === "logiciel") {
-      const e = upsert({ type: "application", name: it.label, f: { status: it.signal === "shadow-it" ? "En étude" : "En production", hosting: "SaaS", criticality: "Faible", users: it.installs, domain: "Socle IT" }, description: `${it.detail || ""} — ${it.installs || "?"} poste(s)`, source: "découverte" });
+      const e = upsert({ type: "application", name: it.label, f: { status: it.signal === "shadow-it" ? "En étude" : "En production", hosting: "SaaS", criticality: "Faible", users: it.installs, solutionType: ["Je ne sais pas"] }, description: `${it.detail || ""} — ${it.installs || "?"} poste(s)`, source: "découverte" });
       id = e.id;
     } else {
       let s = findHost(db, it.sourceHost), t = findHost(db, it.targetHost);

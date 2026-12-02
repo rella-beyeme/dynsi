@@ -14,15 +14,16 @@ import { go } from "../ui/nav";
 (window as any).EXCALIDRAW_ASSET_PATH = DEMO ? new URL("./", location.href).href : location.origin + "/";
 
 const live = (els: readonly any[]) => els.filter((e) => !e.isDeleted);
-/** Cadre la vue (API viewport d'Excalidraw ≥ 0.18 master). */
+/** Cadre la vue (API viewport d'Excalidraw ≥ 0.18 master).
+ *  « scale-down » : on dézoome pour tout voir, mais jamais au-delà de 100 % (un petit schéma ne s'ouvre plus à 363 %). */
 function fitView(api: any, els?: readonly any[], opts: { animate?: boolean; fit?: "contain" | "none" | "scale-down" } = {}) {
   const target = els && els.length ? els : live(api.getSceneElements());
   if (!target.length) return;
   try {
-    api.setViewport({ target, fit: opts.fit || "contain", animation: !!opts.animate });
+    api.setViewport({ target, fit: opts.fit || "scale-down", animation: !!opts.animate });
   } catch {
     /* ancienne API */
-    api.scrollToContent?.(target, { fitToContent: opts.fit !== "none", animate: opts.animate });
+    api.scrollToContent?.(target, { fitToContent: opts.fit !== "none", animate: opts.animate, maxZoom: 1 });
   }
 }
 const linkedIds = (els: readonly any[]) => [...new Set(live(els).map((e) => e.customData?.refId).filter(Boolean))] as string[];
@@ -37,18 +38,21 @@ export default function Studio({ params }: { params: Record<string, string> }) {
     if (DEMO && db.diagrams.length === 0 && (db.entities["pro-vente"] || db.entities["pro-fact-fourn"])) {
       const focus = db.entities["pro-fact-fourn"] ? "pro-fact-fourn" : "pro-vente";
       const v = buildView(db, { mode: "urbanisation", focusId: focus, layers: ["process", "application", "infra"] });
-      upsertDiagram({ id: "dgm-exemple", name: `Outillage – ${db.entities[focus].name}`, description: "Généré depuis la vue d'urbanisation", elements: [], updatedAt: new Date().toISOString(), updatedBy: db.currentUser, revisions: [], pendingSkeleton: viewToSkeleton(v) } as any);
+      upsertDiagram({ id: "dgm-exemple", name: `Outillage – ${db.entities[focus].name}`, description: "Généré depuis la vue d'urbanisation", elements: [], updatedAt: new Date().toISOString(), updatedBy: db.currentUser, revisions: [], published: true, pendingSkeleton: viewToSkeleton(v) } as any);
     }
   }, []);
 
-  const current = db.diagrams.find((d) => d.id === params.id) || db.diagrams[0];
+  const me = useStore((s) => s.username)();
+  const visibleDiagrams = db.diagrams.filter((d) => d.published !== false || d.owner === me);
+  const current = visibleDiagrams.find((d) => d.id === params.id) || visibleDiagrams[0];
+  const canDraw = useStore((s) => s.canWrite("diagram"));
   if (!current)
     return (
       <div className="studio">
         <div className="grow">
           <Empty icon="PenTool" title="Aucun schéma pour l'instant">
-            Créez un schéma vierge, ou ouvrez une vue de « Cartographie » dans le Studio pour partir d'un schéma déjà relié au référentiel.
-            <div className="mt-m">
+            Créez un schéma vierge, ou ouvrez une vue de « Cartographie » dans le Studio pour partir d'un schéma déjà relié au référentiel. Un nouveau schéma reste un brouillon personnel jusqu'à ce que vous le publiiez.
+            {canDraw && <div className="mt-m">
               <Btn
                 kind="primary"
                 icon="Plus"
@@ -60,7 +64,7 @@ export default function Studio({ params }: { params: Record<string, string> }) {
               >
                 Nouveau schéma
               </Btn>
-            </div>
+            </div>}
           </Empty>
         </div>
       </div>
@@ -77,47 +81,59 @@ function DiagramList({ currentId }: { currentId: string }) {
   const db = useStore((s) => s.db);
   const upsertDiagram = useStore((s) => s.upsertDiagram);
   const del = useStore((s) => s.deleteDiagram);
+  const canDraw = useStore((s) => s.canWrite("diagram"));
+  const isDsi = useStore((s) => s.isDsi)();
+  const me = useStore((s) => s.username)();
   const [armed, setArmed] = useState<string>();
+  const drafts = db.diagrams.filter((d) => d.published === false && d.owner === me);
+  const published = db.diagrams.filter((d) => d.published !== false);
+  const item = (d: Diagram) => {
+    const last = d.revisions[d.revisions.length - 1];
+    const deletable = isDsi || (d.published === false && d.owner === me);
+    return (
+      <li key={d.id} className={d.id === currentId ? "on" : ""}>
+        <button className="grow" onClick={() => go("studio", { id: d.id })}>
+          <Icon name={d.published === false ? "Pencil" : "FileImage"} size={14} />
+          <span className="grow">
+            {d.name}
+            <span className="muted small block">
+              {linkedIds(d.elements).length} objets liés · {last ? `v${last.n} ${last.status}` : "aucune version"}
+            </span>
+          </span>
+        </button>
+        {d.id === currentId && deletable && (
+          <button className={`icon-btn sm ${armed === d.id ? "danger" : ""}`} title={armed === d.id ? "Cliquer à nouveau pour supprimer" : "Supprimer"} onClick={() => (armed === d.id ? (del(d.id), go("studio")) : setArmed(d.id))}>
+            <Icon name={armed === d.id ? "Check" : "Trash2"} size={13} />
+          </button>
+        )}
+      </li>
+    );
+  };
   return (
     <aside className="studio-list">
-      <div className="row between">
-        <div className="group-t">Schémas</div>
-        <button
-          className="icon-btn sm"
-          title="Nouveau schéma vierge"
+      {canDraw && (
+        <Btn
+          small
+          kind="primary"
+          icon="Plus"
           onClick={() => {
             const id = uid("dgm");
             upsertDiagram({ id, name: "Nouveau schéma", elements: [], updatedAt: new Date().toISOString(), updatedBy: db.currentUser, revisions: [] });
             go("studio", { id });
           }}
         >
-          <Icon name="Plus" size={15} />
-        </button>
-      </div>
-      <ul>
-        {db.diagrams.map((d) => {
-          const last = d.revisions[d.revisions.length - 1];
-          return (
-            <li key={d.id} className={d.id === currentId ? "on" : ""}>
-              <button className="grow" onClick={() => go("studio", { id: d.id })}>
-                <Icon name="FileImage" size={14} />
-                <span className="grow">
-                  {d.name}
-                  <span className="muted small block">
-                    {linkedIds(d.elements).length} objets liés · {last ? `v${last.n} ${last.status}` : "aucune version"}
-                  </span>
-                </span>
-              </button>
-              {d.id === currentId && (
-                <button className={`icon-btn sm ${armed === d.id ? "danger" : ""}`} title={armed === d.id ? "Cliquer à nouveau pour supprimer" : "Supprimer"} onClick={() => (armed === d.id ? (del(d.id), go("studio")) : setArmed(d.id))}>
-                  <Icon name={armed === d.id ? "Check" : "Trash2"} size={13} />
-                </button>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-      <p className="muted small">Astuce : depuis « Cartographie », le bouton « Ouvrir dans le Studio » génère un schéma lié à partir de n'importe quelle vue.</p>
+          Nouveau schéma
+        </Btn>
+      )}
+      {drafts.length > 0 && (
+        <>
+          <div className="group-t mt-s">Mes brouillons</div>
+          <ul>{drafts.map(item)}</ul>
+        </>
+      )}
+      <div className="group-t mt-s">Schémas publiés</div>
+      {published.length ? <ul>{published.map(item)}</ul> : <p className="muted small">Aucun schéma publié pour l'instant.</p>}
+      <p className="muted small">Un brouillon n'est visible que de vous. Publiez-le pour le rendre visible de tous. Depuis « Cartographie », « Ouvrir dans le Studio » crée un brouillon lié au référentiel.</p>
     </aside>
   );
 }
@@ -130,7 +146,12 @@ function Editor({ diagram }: { diagram: Diagram & { pendingSkeleton?: any[] } })
   const log = useStore((s) => s.log);
   const notify = useStore((s) => s.notify);
   const [api, setApi] = useState<any>(null);
-  const canDraw = useStore((s) => s.canWrite("diagram"));
+  const me = useStore((s) => s.username)();
+  const isDsi = useStore((s) => s.isDsi)();
+  const publish = useStore((s) => s.publishDiagram);
+  const isDraft = diagram.published === false;
+  // Un brouillon ne se modifie que par son auteur ; un lecteur ne dessine pas
+  const canDraw = useStore((s) => s.canWrite("diagram")) && (!isDraft || !diagram.owner || diagram.owner === me);
   const [els, setEls] = useState<readonly any[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
   const [saved, setSaved] = useState<"ok" | "pending">("ok");
@@ -170,6 +191,8 @@ function Editor({ diagram }: { diagram: Diagram & { pendingSkeleton?: any[] } })
     })();
   };
 
+  const canDrawRef = useRef(canDraw);
+  canDrawRef.current = canDraw;
   const onChange = useCallback((elements: readonly any[], appState: any) => {
     const sel = Object.keys(appState.selectedElementIds || {}).filter((k) => appState.selectedElementIds[k]);
     setSelected((prev) => (prev.join() === sel.join() ? prev : sel));
@@ -177,6 +200,7 @@ function Editor({ diagram }: { diagram: Diagram & { pendingSkeleton?: any[] } })
     if ((onChange as any).last === sig) return;
     (onChange as any).last = sig;
     setEls(elements);
+    if (!canDrawRef.current) return; // lecture seule : rien n'est enregistré
     setSaved("pending");
     clearTimeout(timer.current);
     timer.current = setTimeout(() => {
@@ -229,6 +253,7 @@ function Editor({ diagram }: { diagram: Diagram & { pendingSkeleton?: any[] } })
     for (const r of db.relations) known.add(`${r.from}>${r.to}`), known.add(`${r.to}>${r.from}`);
     for (const f of Object.values(db.entities)) if (f.type === "flow") known.add(`${f.f.source}>${f.f.target}`), known.add(`${f.f.target}>${f.f.source}`);
     for (const p of Object.values(db.entities)) if (p.f.parent) known.add(`${p.id}>${p.f.parent}`), known.add(`${p.f.parent}>${p.id}`);
+    for (const p of Object.values(db.entities)) if (p.type === "process" && p.f.next) known.add(`${p.id}>${p.f.next}`), known.add(`${p.f.next}>${p.id}`);
     const undocumented = L.filter((a) => a.type === "arrow" && a.startBinding && a.endBinding)
       .map((a) => ({ a, s: byId.get(a.startBinding.elementId)?.customData?.refId, t: byId.get(a.endBinding.elementId)?.customData?.refId }))
       .filter((x) => x.s && x.t && db.entities[x.s] && db.entities[x.t] && !known.has(`${x.s}>${x.t}`));
@@ -283,6 +308,12 @@ function Editor({ diagram }: { diagram: Diagram & { pendingSkeleton?: any[] } })
   const createFromArrow = (s: string, t: string, kind: "flow" | "depends") => {
     const a = db.entities[s], b = db.entities[t];
     if (kind === "depends") {
+      // Deux étapes de processus : la flèche dit « puis » (étape suivante)
+      if (a.type === "process" && b.type === "process") {
+        if (a.f.next && a.f.next !== t) notify(`« ${a.name} » était suivie de « ${db.entities[a.f.next]?.name} » : remplacé`, "warn");
+        upsert({ ...a, f: { ...a.f, next: t } });
+        return notify(`Lien ajouté : « ${a.name} », puis « ${b.name} »`);
+      }
       if (a.type === "application" && (b.type === "application" || b.type === "infra")) addRel("depends_on", s, t);
       else if (a.type === "application" && b.type === "process") addRel("supports", s, t);
       else if ((a.type === "application" || a.type === "infra") && b.type === "infra") addRel("hosted_on", s, t);
@@ -329,7 +360,7 @@ function Editor({ diagram }: { diagram: Diagram & { pendingSkeleton?: any[] } })
     download(new Blob([svg.outerHTML], { type: "image/svg+xml" }), `${name}.svg`);
   };
   const exportJson = () => {
-    const data = { type: "excalidraw", version: 2, source: "DynSI", elements: live(api?.getSceneElements() || els), appState: { viewBackgroundColor: "#ffffff" }, files: api?.getFiles() || {} };
+    const data = { type: "excalidraw", version: 2, source: "DynMapSI", elements: live(api?.getSceneElements() || els), appState: { viewBackgroundColor: "#ffffff" }, files: api?.getFiles() || {} };
     download(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }), `${name}.excalidraw`);
   };
 
@@ -342,25 +373,36 @@ function Editor({ diagram }: { diagram: Diagram & { pendingSkeleton?: any[] } })
       <div className="studio-top">
         <input
           className="title-input"
+          readOnly={!canDraw}
           value={name}
           onChange={(e) => setName(e.target.value)}
           onBlur={() => name !== diagram.name && upsertDiagram({ ...diagram, name })}
         />
+        {isDraft ? <Badge color="#7c3aed">brouillon personnel</Badge> : <Badge color="#018752">publié</Badge>}
         {last && <Badge color={last.status === "Validée" ? "#018752" : "#64748b"}>v{last.n} · {last.status}</Badge>}
         <span className={`save-ind ${saved}`}>
           <Icon name={saved === "ok" ? "CloudCheck" : "CloudUpload"} size={14} />
           {saved === "ok" ? "Enregistré" : "Enregistrement…"}
         </span>
         <span className="grow" />
+        {isDraft && (diagram.owner === me || isDsi) && (
+          <Btn small kind="primary" icon="Send" title="Le schéma devient visible de tous" onClick={() => (publish(diagram.id), notify("Schéma publié : il est visible de tous"))}>
+            Publier
+          </Btn>
+        )}
         <Btn small icon="History" onClick={() => setModal("history")}>
           Versions ({diagram.revisions.length})
         </Btn>
-        <Btn small icon="GitCommitHorizontal" onClick={() => setModal("version")}>
-          Créer une version
-        </Btn>
-        <Btn small icon="FileInput" onClick={() => setModal("import")}>
-          Importer draw.io
-        </Btn>
+        {canDraw && (
+          <>
+            <Btn small icon="GitCommitHorizontal" onClick={() => setModal("version")}>
+              Créer une version
+            </Btn>
+            <Btn small icon="FileInput" onClick={() => setModal("import")}>
+              Importer draw.io
+            </Btn>
+          </>
+        )}
         <div className="dropdown">
           <ExportMenu onPng={exportPng} onSvg={exportSvg} onJson={exportJson} />
         </div>
@@ -401,13 +443,13 @@ function Editor({ diagram }: { diagram: Diagram & { pendingSkeleton?: any[] } })
                 <Btn small icon="PanelRightOpen" onClick={() => openEntity(selEnt.id)}>
                   Fiche
                 </Btn>
-                <Btn small icon="Orbit" onClick={() => insertEcosystem(selEnt)}>
+                {canDraw && <Btn small icon="Orbit" onClick={() => insertEcosystem(selEnt)}>
                   Ajouter son écosystème
-                </Btn>
+                </Btn>}
               </div>
             </div>
           )}
-          {side === "objets" ? <Palette onInsert={insert} onEco={insertEcosystem} linked={check.linked} /> : <Coherence check={check} db={db} onSync={syncLabels} onAutoLink={autoLink} onCreate={createFromArrow} api={api} />}
+          {side === "objets" ? <Palette onInsert={insert} onEco={insertEcosystem} linked={check.linked} readOnly={!canDraw} /> : <Coherence check={check} db={db} onSync={syncLabels} onAutoLink={autoLink} onCreate={createFromArrow} api={api} readOnly={!canDraw} />}
         </aside>
       </div>
       {modal === "version" && <VersionModal onClose={() => setModal(null)} onSave={createVersion} linked={check.linked.length} issues={issues} />}
@@ -454,7 +496,7 @@ function ExportMenu({ onPng, onSvg, onJson }: { onPng: () => void; onSvg: () => 
   );
 }
 
-function Palette({ onInsert, onEco, linked }: { onInsert: (e: Entity) => void; onEco: (e: Entity) => void; linked: string[] }) {
+function Palette({ onInsert, onEco, linked, readOnly }: { onInsert: (e: Entity) => void; onEco: (e: Entity) => void; linked: string[]; readOnly?: boolean }) {
   const db = useStore((s) => s.db);
   const [q, setQ] = useState("");
   const [t, setT] = useState<EntityType | "">("application");
@@ -463,7 +505,7 @@ function Palette({ onInsert, onEco, linked }: { onInsert: (e: Entity) => void; o
     .sort((a, b) => a.name.localeCompare(b.name, "fr"));
   return (
     <div className="stack-s grow-col">
-      <p className="muted small">Glissez un objet sur le schéma : la forme créée reste liée à sa fiche (renommage, suppression, impact).</p>
+      <p className="muted small">{readOnly ? "Lecture seule : vous pouvez consulter ce schéma et les fiches, sans le modifier." : "Glissez un objet sur le schéma : la forme créée reste liée à sa fiche (renommage, suppression, impact)."}</p>
       <div className="input-icon">
         <Icon name="Search" size={14} />
         <input placeholder="Rechercher…" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -477,7 +519,7 @@ function Palette({ onInsert, onEco, linked }: { onInsert: (e: Entity) => void; o
       </div>
       <ul className="pal">
         {list.map((e) => (
-          <li key={e.id} draggable onDragStart={(ev) => (ev.dataTransfer.setData("text/x-ref", e.id), (ev.dataTransfer.effectAllowed = "copy"))}>
+          <li key={e.id} draggable={!readOnly} onDragStart={(ev) => (ev.dataTransfer.setData("text/x-ref", e.id), (ev.dataTransfer.effectAllowed = "copy"))} onClick={() => readOnly && openEntity(e.id)}>
             <span className="pal-ic" style={{ background: TYPES[e.type].bg, color: TYPES[e.type].color }}>
               <Icon name={TYPES[e.type].icon} size={14} />
             </span>
@@ -485,12 +527,16 @@ function Palette({ onInsert, onEco, linked }: { onInsert: (e: Entity) => void; o
               {e.name}
               {linked.includes(e.id) && <Icon name="Link" size={11} className="muted" />}
             </span>
-            <button className="icon-btn sm" title="Insérer au centre" onClick={() => onInsert(e)}>
-              <Icon name="Plus" size={14} />
-            </button>
-            <button className="icon-btn sm" title="Insérer avec son écosystème" onClick={() => onEco(e)}>
-              <Icon name="Orbit" size={14} />
-            </button>
+            {!readOnly && (
+              <>
+                <button className="icon-btn sm" title="Insérer au centre" onClick={() => onInsert(e)}>
+                  <Icon name="Plus" size={14} />
+                </button>
+                <button className="icon-btn sm" title="Insérer avec son écosystème" onClick={() => onEco(e)}>
+                  <Icon name="Orbit" size={14} />
+                </button>
+              </>
+            )}
           </li>
         ))}
       </ul>
@@ -498,7 +544,7 @@ function Palette({ onInsert, onEco, linked }: { onInsert: (e: Entity) => void; o
   );
 }
 
-function Coherence({ check, db, onSync, onAutoLink, onCreate, api }: any) {
+function Coherence({ check, db, onSync, onAutoLink, onCreate, api, readOnly }: any) {
   const focus = (id: string) => {
     if (!api) return;
     const el = api.getSceneElements().find((e: any) => e.id === id);
@@ -538,9 +584,9 @@ function Coherence({ check, db, onSync, onAutoLink, onCreate, api }: any) {
               <Icon name="RefreshCw" size={14} /> {db.entities[s.customData.refId]?.name}
             </button>
           ))}
-          <Btn small icon="RefreshCw" onClick={onSync}>
+          {!readOnly && <Btn small icon="RefreshCw" onClick={onSync}>
             Synchroniser les libellés
-          </Btn>
+          </Btn>}
         </div>
       )}
       {check.undocumented.length > 0 && (
@@ -552,14 +598,18 @@ function Coherence({ check, db, onSync, onAutoLink, onCreate, api }: any) {
                 <Icon name="MoveRight" size={14} />
                 {db.entities[x.s].name} → {db.entities[x.t].name}
               </button>
-              <div className="row gap-s">
-                <Btn small onClick={() => onCreate(x.s, x.t, "flow")}>
-                  Créer un flux
-                </Btn>
-                <Btn small onClick={() => onCreate(x.s, x.t, "depends")}>
-                  Créer un lien
-                </Btn>
-              </div>
+              {!readOnly && (
+                <div className="row gap-s">
+                  {!(db.entities[x.s].type === "process" && db.entities[x.t].type === "process") && (
+                    <Btn small onClick={() => onCreate(x.s, x.t, "flow")}>
+                      Créer un flux
+                    </Btn>
+                  )}
+                  <Btn small onClick={() => onCreate(x.s, x.t, "depends")}>
+                    {db.entities[x.s].type === "process" && db.entities[x.t].type === "process" ? "Relier : « puis »" : "Créer un lien"}
+                  </Btn>
+                </div>
+              )}
             </div>
           ))}
         </div>
@@ -568,9 +618,9 @@ function Coherence({ check, db, onSync, onAutoLink, onCreate, api }: any) {
         <div className="coh-block">
           <div className="group-t">Formes non rattachées</div>
           <p className="muted small">Ces formes portent un texte mais ne sont liées à aucun objet. Le rattachement automatique compare les libellés aux noms et codes du référentiel.</p>
-          <Btn small icon="Wand" onClick={onAutoLink}>
+          {!readOnly && <Btn small icon="Wand" onClick={onAutoLink}>
             Rattacher automatiquement
-          </Btn>
+          </Btn>}
         </div>
       )}
       {!check.missing.length && !check.stale.length && !check.undocumented.length && (

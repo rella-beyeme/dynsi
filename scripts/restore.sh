@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =====================================================================
-# DynSI — restauration d'une sauvegarde (remplace TOUTES les données)
+# DynMapSI — restauration d'une sauvegarde (remplace TOUTES les données)
 #   ./scripts/restore.sh backups/dynsi_2026-12-02_0230.dump
 # =====================================================================
 source "$(dirname "$0")/_lib.sh"

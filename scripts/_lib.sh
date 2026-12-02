@@ -1,4 +1,4 @@
-# Fonctions communes aux scripts DynSI (sourcé, pas exécuté)
+# Fonctions communes aux scripts DynMapSI (sourcé, pas exécuté)
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
@@ -23,8 +23,8 @@ wait_healthy() {
   local bind; bind="$(envval HTTP_BIND)"; bind="${bind:-127.0.0.1}"; [ "$bind" = "0.0.0.0" ] && bind=127.0.0.1
   printf 'Attente du démarrage'
   for _ in $(seq 1 60); do
-    if curl -fsS "http://$bind:$port/healthz" >/dev/null 2>&1; then echo; ok "DynSI répond sur http://$bind:$port"; return 0; fi
+    if curl -fsS "http://$bind:$port/healthz" >/dev/null 2>&1; then echo; ok "DynMapSI répond sur http://$bind:$port"; return 0; fi
     printf '.'; sleep 3
   done
-  echo; err "DynSI ne répond pas après 3 minutes. Voir : docker compose logs --tail=80 backend"; return 1
+  echo; err "DynMapSI ne répond pas après 3 minutes. Voir : docker compose logs --tail=80 backend"; return 1
 }

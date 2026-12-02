@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ICONS } from "./icons";
 import type { Entity, EntityType, FieldDef, Alternative } from "../model/types";
+import { ALT_STATUSES } from "../model/types";
 import { CRIT_COLOR, TYPES } from "../model/schema";
 import { useStore } from "../model/store";
 
@@ -304,7 +305,7 @@ const ALT_FIELDS: { k: keyof Alternative; label: string; type: "text" | "number"
   { k: "oneOffCost", label: "Coût de mise en place (€)", type: "number" },
   { k: "transitionWeeks", label: "Durée de transition (semaines)", type: "number" },
   { k: "difficulty", label: "Difficulté (1 simple – 5 très difficile)", type: "select", options: ["1", "2", "3", "4", "5"] },
-  { k: "status", label: "Statut", type: "select", options: ["À étudier", "Retenue", "Écartée"] },
+  { k: "status", label: "Statut", type: "select", options: [...ALT_STATUSES] },
   { k: "dataMigration", label: "Reprise des données", type: "textarea" },
   { k: "pros", label: "Avantages", type: "textarea" },
   { k: "cons", label: "Inconvénients", type: "textarea" },
@@ -340,42 +341,42 @@ function AlternativesInput({ value, onChange }: { value: Alternative[]; onChange
           </button>
         </div>
       ))}
-      <button type="button" className="btn ghost sm" onClick={() => onChange([...value, { name: "", status: "À étudier" }])}>
+      <button type="button" className="btn ghost sm" onClick={() => onChange([...value, { name: "", status: "Analysée" }])}>
         + Ajouter une solution de rechange
       </button>
     </div>
   );
 }
 
+const ALT_COLOR: Record<string, string> = { Analysée: "#64748b", Envisagée: "#0e7490", "À prioriser": "#d97706", "En cours de déploiement": "#7c3aed", Déployée: "#018752" };
+
+/** Solutions de rechange en lecture : une carte par solution, textes repliés à la ligne (rien ne dépasse). */
 function AlternativesView({ value }: { value: Alternative[] }) {
+  const figs = (a: Alternative) =>
+    [
+      a.annualCost !== undefined && `${a.annualCost.toLocaleString("fr-FR")} € / an`,
+      a.oneOffCost !== undefined && `mise en place ${a.oneOffCost.toLocaleString("fr-FR")} €`,
+      a.transitionWeeks !== undefined && `${a.transitionWeeks} sem. de transition`,
+      a.difficulty && `difficulté ${a.difficulty}/5`,
+      a.hosting,
+    ].filter(Boolean) as string[];
   return (
-    <table className="tbl compact">
-      <thead>
-        <tr>
-          <th>Solution</th>
-          <th>Coût annuel</th>
-          <th>Mise en place</th>
-          <th>Transition</th>
-          <th>Difficulté</th>
-          <th>Statut</th>
-        </tr>
-      </thead>
-      <tbody>
-        {value.map((a, i) => (
-          <tr key={i} className={a.status === "Écartée" ? "muted" : ""} title={[a.pros && "+ " + a.pros, a.cons && "− " + a.cons].filter(Boolean).join("\n")}>
-            <td>
-              <b>{a.name || "—"}</b>
-              {a.vendor && <div className="muted small">{a.vendor}</div>}
-            </td>
-            <td>{a.annualCost !== undefined ? a.annualCost.toLocaleString("fr-FR") + " €" : "—"}</td>
-            <td>{a.oneOffCost !== undefined ? a.oneOffCost.toLocaleString("fr-FR") + " €" : "—"}</td>
-            <td>{a.transitionWeeks !== undefined ? a.transitionWeeks + " sem." : "—"}</td>
-            <td>{a.difficulty ? `${a.difficulty}/5` : "—"}</td>
-            <td>{a.status || "—"}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <div className="alt-view">
+      {value.map((a, i) => (
+        <div key={i} className="alt-v">
+          <div className="row gap-s wrap">
+            <b>{a.name || "—"}</b>
+            {a.vendor && <span className="muted small">{a.vendor}</span>}
+            <span className="grow" />
+            {a.status && <Badge color={ALT_COLOR[a.status] || "#64748b"}>{a.status}</Badge>}
+          </div>
+          {figs(a).length > 0 && <div className="small muted">{figs(a).join(" · ")}</div>}
+          {a.dataMigration && <div className="small"><span className="muted">Reprise des données : </span>{a.dataMigration}</div>}
+          {a.pros && <div className="small"><span style={{ color: "#018752" }}>+ </span>{a.pros}</div>}
+          {a.cons && <div className="small"><span style={{ color: "#EF3125" }}>− </span>{a.cons}</div>}
+        </div>
+      ))}
+    </div>
   );
 }
 

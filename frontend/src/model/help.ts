@@ -11,18 +11,17 @@ const SOLUTION: H = {
   code: "Code court facultatif, unique, pour retrouver la fiche vite. Ex. SAGE, ESK.",
   description: "Quelques mots libres si besoin. Ce qui compte est dans « À quoi elle sert ».",
   solutionType:
-    "Ce qu'est l'outil. Une solution rend un service au métier : logiciel, SaaS, site web, fichier Excel critique… Un serveur ou une VM n'est PAS une solution : c'est de l'infrastructure, qui héberge des solutions.",
+    "Comment l'outil se présente pour vous. Logiciel installé sur le poste : il s'ouvre depuis le bureau Windows (ex. Sage). Application en ligne d'un fournisseur : elle s'ouvre dans le navigateur et une société extérieure la fournit et l'héberge (ex. Esker, Eurodata), même si son adresse porte le nom de Dyneff. Application développée par Dyneff : faite par nos équipes (ex. DynProject, DynIA). Site web : un site vitrine ou de commande, même réalisé par une agence. Fichier Excel ou Access : un fichier dont l'équipe ne peut pas se passer. Assistant IA : ChatGPT, Copilot, Claude. Équipement avec son logiciel : caisse, borne, terminal en station. Service géré par un prestataire : le prestataire fait tourner le service pour nous (ex. Darktrace). Brique technique (DSI) : ce qui fait marcher les autres outils (AD, Entra ID, échanges de fichiers). Dans le doute, choisissez « Je ne sais pas » : la DSI complétera. Un serveur ou une VM n'est pas une solution : c'est de l'infrastructure.",
   parentSolution:
     "Facultatif. On recense l'application, pas ses modules : Gescom, pas « Gescom – gestion des contrats ». Ne remplissez ce champ que si un module doit vraiment être suivi à part.",
   editor: "La société qui édite ou fournit l'outil. Ex. Sage, Esker, Microsoft, ou l'agence qui a fait le site.",
   businessPurpose: "En une phrase, ce que l'outil permet de faire au métier. Ex. « Recevoir et valider les factures fournisseurs avant leur comptabilisation ».",
   status: "Où en est l'outil : en étude, en production, à remplacer (déprécié), arrêté.",
   criticality:
-    "Ce qui se passe pour Dyneff si l'outil s'arrête. Vitale : l'activité ou la conformité s'arrête (encaissement, livraison, obligation réglementaire). Élevée : une activité importante est bloquée. Moyenne : on contourne avec de la gêne. Faible : peu de conséquences.",
-  domain: "Le grand domaine métier de l'outil, pour regrouper les fiches.",
+    "À quel point Dyneff dépend de cet outil, si demain il s'arrête. Vitale : l'activité ou la conformité s'arrête (encaissement, livraison, obligation réglementaire). Élevée : une activité importante est bloquée. Moyenne : on contourne, avec de la gêne. Faible : peu de conséquences. C'est la personne qui connaît bien l'outil qui en juge.",
   technology: "Facultatif. La technologie principale si on la connaît. Ex. « .NET + SQL Server », « Excel avec macros VBA ».",
   ownerService:
-    "Le service qui est responsable de l'outil côté métier : il décide de son usage, de son budget et de son remplacement. Ex. la Comptabilité pour Sage.",
+    "La direction (ou l'équipe) responsable de l'outil côté métier : elle décide de son usage, de son budget et de son remplacement. Ex. la Direction financière pour Sage. C'est elle qui sert au filtre « Direction » du référentiel.",
   userServices: "Tous les services qui s'en servent au quotidien, y compris en dehors du service propriétaire.",
   managedBy: "Qui fait vivre l'outil techniquement : la DSI, le service lui-même, ou un prestataire. « Ne sait pas » est une réponse utile : c'est un point à éclaircir.",
   funding: "Sur quel budget l'outil est payé. Les achats par carte bancaire ou note de frais sont souvent invisibles pour la DSI : c'est justement ce qu'on cherche.",
@@ -54,21 +53,18 @@ const SOLUTION: H = {
   rpo: "Combien d'heures de données on accepte de perdre au maximum (perte de données maximale admissible). 24 h = on peut perdre la journée.",
   backup: "Cochez si les données sont sauvegardées régulièrement.",
   lastPraTest: "Date du dernier essai réel de redémarrage. Un PRA jamais testé ne compte pas vraiment.",
-  dependency:
-    "À quel point on dépend de cet outil pour travailler, si demain il tombe en panne ou disparaît. Forte : on ne peut pas travailler sans. Moyenne : on peut tenir un moment en mode dégradé. Faible : on s'en passe facilement. C'est la personne qui connaît bien l'outil qui en juge.",
-  canWorkWithout: "En cas de panne, l'équipe peut-elle continuer son travail ? Oui, en partie, ou non.",
   degradedMode: "Comment on fait si l'outil est en panne. Ex. « Saisie sur un tableur puis ressaisie », « Commandes par téléphone ».",
-  maxOutage: "Combien de temps l'équipe peut tenir sans l'outil. Ex. « 1 jour », « 2 semaines ».",
   vendorMonopoly: "Cochez si cet éditeur est pratiquement le seul à proposer ce service : on ne pourrait pas en changer facilement.",
-  knownAlternatives: "Les autres produits qui pourraient le remplacer, même sans étude détaillée.",
   vendorRisk: "L'éditeur risque-t-il de disparaître, d'être racheté ou d'arrêter le produit ?",
-  alternatives: "Les solutions de remplacement étudiées, avec leur coût, la durée et la difficulté de la bascule. Elles servent au calcul du risque de dépendance.",
-  takeover: "Si l'éditeur ou la personne qui maintient l'outil disparaît, qui peut le reprendre ? En interne, un prestataire, les deux, ou personne.",
+  alternatives:
+    "Les solutions qui pourraient remplacer l'outil, avec leur coût, la durée et la difficulté de la bascule. Statut : Analysée (on garde l'outil actuel, mais l'alternative est étudiée), Envisagée (on se demande s'il faut y aller), À prioriser (c'est décidé, reste à savoir quand), En cours de déploiement, Déployée. Une solution écartée ne se saisit pas.",
+  marketWatch: "Réservé à la DSI : les alternatives du marché trouvées par la veille (bouton « Veille du marché »), à relire avant de les ajouter aux solutions de rechange.",
+  takeover:
+    "Si l'éditeur ou la personne qui maintient l'outil disparaît, qui peut le reprendre ? À trancher (pas encore décidé, valeur par défaut), en interne, un prestataire, les deux, ou personne (impossible : dépendance totale).",
   takeoverSkills: "Les compétences qu'il faut pour le reprendre. Ex. « macros VBA, une seule personne connaît le fichier ».",
   codeOwnership: "À qui appartient le code : l'éditeur, Dyneff, le prestataire, open source.",
   dataExport: "Peut-on récupérer nos données, et sous quel format ? Ex. « Export CSV complet », « Base SQL ».",
   reversibility: "Cochez si le contrat oblige l'éditeur à nous rendre les données et à aider à la sortie.",
-  sourceEscrow: "Cochez si le code source est déposé chez un tiers, récupérable si l'éditeur disparaît.",
   contractUrl: "Lien vers le contrat : adresse SharePoint ou chemin réseau (\\\\serveur\\partage\\...).",
   contractRef: "Le numéro ou la référence du contrat.",
   vendorContact: "Le nom de notre interlocuteur chez l'éditeur.",
@@ -76,14 +72,15 @@ const SOLUTION: H = {
   vendorPhone: "Son téléphone.",
   auth: "Comment les utilisateurs se connectent : compte Microsoft (SSO), compte Windows (AD), ou identifiants propres à l'outil.",
   mfa: "Cochez si la double authentification est obligatoire.",
-  d: "Disponibilité : à quel point l'outil doit être accessible sans interruption.",
-  i: "Intégrité : à quel point une donnée fausse ou modifiée serait grave.",
-  c: "Confidentialité : à quel point une fuite des données serait grave.",
+  d: "Disponibilité : combien de temps l'outil peut être indisponible avant que ce soit grave. 1 Faible : plusieurs jours sans gêne réelle. 2 Moyen : une journée. 3 Fort : quelques heures (ex. facturation). 4 Très fort : aucune coupure acceptable (ex. encaissement en station).",
+  i: "Intégrité : à quel point une donnée fausse, perdue ou modifiée serait grave. 1 Faible : sans conséquence. 2 Moyen : erreur corrigible. 3 Fort : erreur coûteuse (ex. montant de facture). 4 Très fort : conséquence légale ou financière lourde (ex. paie, déclarations fiscales).",
+  c: "Confidentialité : à quel point une fuite des données serait grave. 1 Faible : données publiques. 2 Moyen : interne Dyneff. 3 Fort : données personnelles ou commerciales sensibles. 4 Très fort : données bancaires, santé, secrets d'affaires.",
   nis2: "Cochez si l'outil fait partie du périmètre de la directive NIS 2 (services essentiels de Dyneff).",
   goLive: "Date de mise en service.",
   decommission: "Date prévue d'arrêt, si un remplacement est décidé.",
-  links: "Adresse web de l'outil, si on y accède par un navigateur.",
-  doc: "Lien vers la documentation ou la procédure.",
+  links: "Adresse web de la version utilisée tous les jours (production), si on y accède par un navigateur.",
+  testUrl: "Adresse de la version de test. Il en existe toujours une : en avance sur la production, ou identique à elle pour reproduire un problème.",
+  doc: "Lien vers la documentation ou la procédure dans DynAcademy.",
   regulatory:
     "Obligation légale ou réglementaire qui dépend de cet outil. Ex. pour Bob : « vérifications électriques annuelles des sites ». Si l'outil s'arrête, Dyneff n'est plus en conformité.",
 };
@@ -110,6 +107,17 @@ const INFRA: H = {
   eos: "Date de fin de support de l'éditeur : après, plus de correctifs de sécurité.",
   exposed: "Cochez si le composant est joignable depuis Internet.",
   criticality: "Ce qui se passe si ce composant s'arrête (voir l'aide de la criticité des solutions).",
+  cpuCores: "Nombre de cœurs physiques du serveur (ou du cluster entier).",
+  ramGb: "Mémoire totale, en Go.",
+  storageGb: "Espace disque utilisable, en Go.",
+  cpuOvercommit: "Combien de vCPU on accepte d'allouer par cœur physique. Ex. 4 : un serveur de 32 cœurs peut porter 128 vCPU. Laisser vide pour 1 (aucune surallocation).",
+  host: "Le serveur physique ou le cluster qui fait tourner cette machine virtuelle.",
+  vcpu: "Nombre de processeurs virtuels donnés à la VM.",
+  vramGb: "Mémoire donnée à la VM, en Go.",
+  vdiskGb: "Taille des disques de la VM, en Go.",
+  serial: "Numéro de série du constructeur, utile pour la garantie.",
+  warrantyEnd: "Date de fin de la garantie ou du contrat de support matériel.",
+  warrantyContract: "Lien vers le contrat de garantie ou de support.",
 };
 
 const DATA: H = {
@@ -155,6 +163,10 @@ const SITE: H = {
   city: "Ville.",
   country: "Pays.",
   count: "Pour un type de site répété (stations), combien il y en a.",
+  praPcInternet: "En cas de PRA, combien de PC cyber préparés « Internet » il faut sur ce site.",
+  praPcNetwork: "En cas de PRA, combien de PC cyber préparés « réseau » il faut sur ce site.",
+  praLaptop: "En cas de PRA, combien de PC portables il faut sur ce site.",
+  praPhone: "En cas de PRA, combien de téléphones il faut sur ce site.",
 };
 
 const VENDOR: H = {
@@ -178,6 +190,46 @@ const RISK: H = {
   owner: "Qui suit ce risque.",
 };
 
+const DEVICE: H = {
+  name: "Un nom pour retrouver le matériel. Ex. « PC portable Dell 5440 », ou pour un lot en stock « Lot PC cyber réseau Narbonne ».",
+  kind: "Le type de matériel. Les PC cyber sont préparés soit pour Internet, soit pour le réseau Dyneff.",
+  status: "En stock : disponible. Attribué : remis à une personne. Réservé PRA : mis de côté pour le plan de reprise. En réparation. Réformé : sorti du parc.",
+  quantity: "Pour un lot identique en stock (ex. 10 PC neufs). Laisser vide pour un matériel unique.",
+  site: "Où se trouve le matériel.",
+  assignedTo: "La personne qui a le matériel.",
+  assignedArrival: "L'arrivée pour laquelle le matériel a été remis.",
+  model: "Marque et modèle.",
+  serial: "Numéro de série.",
+  purchaseDate: "Date d'achat.",
+  warrantyEnd: "Fin de garantie.",
+};
+
+const PROFILE: H = {
+  name: "Le nom du profil. Ex. « Commercial terrain », « Comptable », « Chauffeur ».",
+  devices: "Le matériel à fournir à chaque arrivée sur ce profil.",
+  applications: "Les solutions auxquelles ouvrir un accès.",
+  otherAccess: "Les autres accès à prévoir : dossiers partagés, badge, véhicule, carte carburant…",
+  silaeJobs: "Les intitulés d'emploi de Silae qui correspondent à ce profil, séparés par des virgules. Ils servent à reconnaître le profil lors de l'import des arrivées.",
+  handlerDevices: "La personne ou l'équipe qui prépare le matériel. Ex. « Support informatique ».",
+  handlerDevicesEmail: "Adresse à laquelle envoyer la demande de matériel.",
+  handlerPhone: "La personne qui fournit le téléphone. Ex. « Céline ».",
+  handlerPhoneEmail: "Adresse à laquelle envoyer la demande de téléphone.",
+  handlerAccounts: "La personne ou l'équipe qui ouvre les comptes et les accès.",
+  handlerAccountsEmail: "Adresse à laquelle envoyer la demande d'accès.",
+};
+
+const ARRIVAL: H = {
+  name: "Prénom et nom de la personne qui arrive.",
+  startDate: "Son premier jour.",
+  profile: "Le profil de poste : il donne la liste du matériel et des accès à préparer.",
+  job: "L'intitulé d'emploi tel qu'il vient de Silae.",
+  team: "La direction ou l'équipe qu'elle rejoint.",
+  site: "Le site où elle travaillera.",
+  manager: "Son responsable.",
+  origin: "Saisie à la main, ou importée depuis un export Silae.",
+  status: "À préparer, en cours, prêt, arrivé. Passe à « Prêt » quand toutes les tâches sont faites.",
+};
+
 export const HELP: Record<string, H> = {
   application: SOLUTION,
   process: PROCESS,
@@ -188,6 +240,9 @@ export const HELP: Record<string, H> = {
   site: SITE,
   vendor: VENDOR,
   risk: RISK,
+  device: DEVICE,
+  profile: PROFILE,
+  arrival: ARRIVAL,
 };
 
 export const helpFor = (type: string, key: string): string | undefined => HELP[type]?.[key];

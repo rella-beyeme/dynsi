@@ -5,7 +5,7 @@ import { Icon } from "../ui/kit";
 // =====================================================================
 // Écran de connexion — même présentation que DynProjet :
 // Microsoft (SSO) en premier, puis e-mail / identifiant Windows + mot de passe.
-// Le même formulaire sert aux comptes locaux DynSI et à l'Active Directory.
+// Le même formulaire sert aux comptes locaux DynMapSI et à l'Active Directory.
 // =====================================================================
 
 interface Providers {
@@ -57,7 +57,7 @@ function Shell({ children }: { children: React.ReactNode }) {
         <div className="lg-brand">
           <img src="/logo.png" alt="Dyneff" />
           <span className="lg-sep" />
-          <span className="lg-app">DynSI</span>
+          <span className="lg-app">DynMapSI</span>
         </div>
         <h1 className="lg-title">Votre SI, au clair.</h1>
         <p className="lg-sub">Solutions, coûts, dépendances et impacts, au même endroit.</p>
@@ -120,7 +120,7 @@ export default function Login({ onLogged }: { onLogged: (typedPassword?: string)
     <Shell>
       <div className="lg-card">
         <h2>Connexion</h2>
-        <p className="lg-muted">Accédez à votre espace DynSI.</p>
+        <p className="lg-muted">Accédez à votre espace DynMapSI.</p>
         {err && (
           <div className="lg-err" role="alert">
             <Icon name="CircleAlert" size={16} /> {err}
@@ -154,6 +154,7 @@ export default function Login({ onLogged }: { onLogged: (typedPassword?: string)
                 ["superadmin", "Super admin"],
                 ["admin", "Administrateur"],
                 ["editor", "Contributeur"],
+                ["infra", "Équipe infrastructure"],
                 ["business", "Contributeur métier"],
                 ["declarant", "Déclarant"],
                 ["reader", "Lecteur"],
@@ -252,7 +253,7 @@ export function ChangePassword({ current, onDone, onCancel }: { current?: string
     <Shell>
       <div className="lg-card">
         <h2>Choisissez votre mot de passe</h2>
-        <p className="lg-muted">Votre mot de passe actuel est provisoire. Remplacez-le pour accéder à DynSI{email ? ` (${email})` : ""}.</p>
+        <p className="lg-muted">Votre mot de passe actuel est provisoire. Remplacez-le pour accéder à DynMapSI{email ? ` (${email})` : ""}.</p>
         <ChangePasswordForm current={current} email={email} onDone={onDone} onCancel={onCancel} cancelLabel="Se déconnecter" />
       </div>
     </Shell>

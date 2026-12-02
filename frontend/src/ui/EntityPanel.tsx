@@ -6,10 +6,12 @@ import { Badge, Btn, Crit, EntityLink, EntityPicker, FieldInput, Icon, Tabs, Typ
 import { computeImpact } from "../model/graph";
 import { go } from "./nav";
 import { helpFor } from "../model/help";
-import { annualCost, bestExit, completeness, costPerRealUser, euro, isPending, licenseUsage, monthlyCost, noticeDeadline, realUsers, riskScore as depScore } from "../model/solution";
+import { annualCost, bestExit, completeness, costPerRealUser, euro, isPending, licenseUsage, monthlyCost, needsReview, noticeDeadline, realUsers, riskScore as depScore, solTypes } from "../model/solution";
 import type { FieldDef } from "../model/types";
 
-const visible = (d: FieldDef, f: Record<string, any>) => !d.showIf || d.showIf.in.includes(f[d.showIf.key]);
+const visible = (d: FieldDef, f: Record<string, any>) => !d.hidden && (!d.showIf || d.showIf.in.includes(f[d.showIf.key]));
+/** Champs visibles pour le rôle courant (les champs « DSI » sont masqués aux déclarants) */
+const forRole = (defs: FieldDef[]) => (useStore.getState().role() === "declarant" ? defs.filter((d) => !d.dsiOnly && !d.hidden) : defs.filter((d) => !d.hidden));
 const empty = (v: any) => v === undefined || v === null || v === "" || (Array.isArray(v) && !v.length);
 
 type Tab = "fiche" | "liens" | "flux" | "conformite" | "historique";
@@ -22,6 +24,12 @@ export function EntityPanel({ id, onClose, startEditing }: { id: string; onClose
   const canWrite = useStore((s) => s.canWrite);
   const canEdit = useStore((s) => s.canEdit);
   const validate = useStore((s) => s.validateEntity);
+  const isDsi = useStore((s) => s.isDsi)();
+  const declarant = useStore((s) => s.role)() === "declarant";
+  const [watching, setWatching] = useState(false);
+  const [watchPrompt, setWatchPrompt] = useState<string>();
+  const watchMarket = useStore((s) => s.watchMarket);
+  const notify = useStore((s) => s.notify);
   if (!e)
     return (
       <aside className="panel">
@@ -44,9 +52,9 @@ export function EntityPanel({ id, onClose, startEditing }: { id: string; onClose
         <div className="grow">
           <div className="row gap-s">
             <TypeChip type={e.type} label={e.type === "process" ? e.f.level || m.label : e.type === "infra" ? e.f.kind || m.label : m.label} />
-            {e.code && <span className="mono muted small">{e.code}</span>}
+            {e.code && e.type !== "application" && <span className="mono muted small">{e.code}</span>}
             {e.source && e.source !== "manuel" && <Badge color="#7c3aed">{e.source}</Badge>}
-            {e.type === "application" && e.f.solutionType && <Badge color="#64748b">{e.f.solutionType}</Badge>}
+            {e.type === "application" && solTypes(e.f).map((t) => <Badge key={t} color="#64748b">{t}</Badge>)}
             {isPending(e) && <Badge color="#b45309">À valider</Badge>}
           </div>
           <h2>{e.name}</h2>
@@ -67,14 +75,42 @@ export function EntityPanel({ id, onClose, startEditing }: { id: string; onClose
             Modifier
           </Btn>
         )}
-        {e.type !== "flow" && e.type !== "risk" && (
+        {!declarant && !["flow", "risk", "device", "profile", "arrival"].includes(e.type) && (
           <Btn small icon="Network" onClick={() => go("carto", { mode: "ecosysteme", focus: id })}>
             Écosystème
           </Btn>
         )}
-        {["application", "infra", "site", "vendor", "process"].includes(e.type) && (
+        {!declarant && ["application", "infra", "site", "vendor", "process"].includes(e.type) && (
           <Btn small icon="Zap" onClick={() => go("carto", { mode: "impact", focus: id })}>
             Impact
+          </Btn>
+        )}
+        {!declarant && ["application", "process", "actor"].includes(e.type) && (
+          <Btn small icon="Layers" onClick={() => go("carto", { mode: "dependances", focus: id })}>
+            Dépend de
+          </Btn>
+        )}
+        {e.type === "arrival" && (
+          <Btn small icon="ListChecks" onClick={() => go("arrivees", { id })}>
+            Suivi de l'arrivée
+          </Btn>
+        )}
+        {e.type === "application" && isDsi && !edit && (
+          <Btn
+            small
+            icon={watching ? "LoaderCircle" : "Compass"}
+            disabled={watching}
+            title="Chercher les alternatives du marché à partir de la fiche (réservé à la DSI)"
+            onClick={async () => {
+              setWatching(true);
+              const r = await watchMarket(e.id);
+              setWatching(false);
+              if (r.ok) notify("Veille du marché ajoutée à la fiche (section Marché)");
+              else setWatchPrompt(r.prompt || "");
+              if (!r.ok && !r.prompt) notify(r.error || "Veille impossible", "warn");
+            }}
+          >
+            Veille du marché
           </Btn>
         )}
         {e.type === "data" && (
@@ -90,11 +126,13 @@ export function EntityPanel({ id, onClose, startEditing }: { id: string; onClose
           { id: "fiche", label: "Fiche" },
           { id: "liens", label: "Liens", count: rels },
           ...(e.type === "application" || e.type === "infra" ? [{ id: "flux" as Tab, label: "Flux", count: flows }] : []),
-          { id: "conformite", label: "Conformité", count: asm },
+          ...(declarant || ["device", "profile", "arrival"].includes(e.type) ? [] : [{ id: "conformite" as Tab, label: "Conformité", count: asm }]),
           { id: "historique", label: "Historique" },
         ]}
       />
       <div className="panel-b">
+        {tab === "fiche" && e.f.review && !edit && <ReviewBox e={e} onHistory={() => setTab("historique")} />}
+        {watchPrompt !== undefined && <WatchFallback e={e} prompt={watchPrompt} onClose={() => setWatchPrompt(undefined)} />}
         {tab === "fiche" && (edit ? <EditForm e={e} onDone={() => setEdit(false)} /> : <ReadFields e={e} />)}
         {tab === "liens" && <Links e={e} />}
         {tab === "flux" && <Flows e={e} />}
@@ -107,7 +145,7 @@ export function EntityPanel({ id, onClose, startEditing }: { id: string; onClose
 
 function ReadFields({ e }: { e: Entity }) {
   const db = useStore((s) => s.db);
-  const defs = fieldsFor(e.type, db.customFields[e.type]);
+  const defs = forRole(fieldsFor(e.type, db.customFields[e.type]));
   const groups = [...new Set(defs.map((d) => d.group || "Autres"))];
   const impact = useMemo(() => (["application", "infra"].includes(e.type) ? computeImpact(db, e.id) : null), [db, e.id, e.type]);
   const procs = impact ? [...impact.impacted.keys()].map((k) => db.entities[k]).filter((x) => x?.type === "process") : [];
@@ -216,10 +254,10 @@ function SolutionSummary({ e }: { e: Entity }) {
         </small>
       </div>
       <div>
-        <span>Dépendance</span>
+        <span>Risque de dépendance</span>
         <b style={{ color: riskColor }}>{risk}/100</b>
         <small>
-          {f.dependency ? `${f.dependency}` : "niveau inconnu"}
+          {f.criticality ? `criticité ${f.criticality.toLowerCase()}` : "criticité inconnue"}
           {f.vendorMonopoly ? " · monopole" : ""}
           {exit.weeks !== undefined ? ` · sortie ≈ ${exit.weeks} sem.` : " · pas d'alternative chiffrée"}
         </small>
@@ -267,9 +305,14 @@ export function EditForm({ e, onDone, onCreated }: { e: Partial<Entity> & { type
   const [desc, setDesc] = useState(e.description || "");
   const [f, setF] = useState<Record<string, any>>({ ...(e.f || {}) });
   const [armed, setArmed] = useState(false);
-  const defs = fieldsFor(e.type, db.customFields[e.type]);
-  const groups = [...new Set(defs.map((d) => d.group || "Autres"))];
+  const defs = forRole(fieldsFor(e.type, db.customFields[e.type]));
+  const groups = [...new Set(defs.filter((d) => visible(d, f)).map((d) => d.group || "Autres"))];
   const isNew = !e.id || !db.entities[e.id];
+  const role = useStore((s) => s.role)();
+  const me = useStore((s) => s.username)();
+  // Un déclarant ne retire que ses propres déclarations encore en attente
+  const canDelete = role !== "declarant" || (e.f?.validation === "À valider" && e.f?.declaredBy === me);
+  const showCode = e.type !== "application";
 
   const save = () => {
     if (!name.trim()) return notify("Le nom est obligatoire", "err");
@@ -287,19 +330,27 @@ export function EditForm({ e, onDone, onCreated }: { e: Partial<Entity> & { type
   };
   return (
     <div className="stack">
+      {role === "declarant" && !isNew && e.f?.validation !== "À valider" && (
+        <div className="callout">
+          <Icon name="Info" />
+          <div>Votre modification sera enregistrée tout de suite et tracée au journal. La DSI la relira et pourra vous poser une question.</div>
+        </div>
+      )}
       <div className="form-grid">
-        <label className="span2">
+        <label className={showCode ? "span2" : "span3"}>
           <span className="lbl">
             Nom * <Hint text={helpFor(e.type, "name")} />
           </span>
           <input autoFocus value={name} onChange={(ev) => setName(ev.target.value)} />
         </label>
-        <label>
-          <span className="lbl">
-            Code <Hint text={helpFor(e.type, "code") || "Code court facultatif et unique, pour retrouver la fiche rapidement."} />
-          </span>
-          <input value={code} onChange={(ev) => setCode(ev.target.value)} placeholder="ex. ERP" />
-        </label>
+        {showCode && (
+          <label>
+            <span className="lbl">
+              Code <Hint text={helpFor(e.type, "code") || "Code court facultatif et unique, pour retrouver la fiche rapidement."} />
+            </span>
+            <input value={code} onChange={(ev) => setCode(ev.target.value)} placeholder="ex. ERP" />
+          </label>
+        )}
         <label className="span3">
           <span className="lbl">
             Description <Hint text={helpFor(e.type, "description") || "Quelques mots libres pour préciser."} />
@@ -335,7 +386,7 @@ export function EditForm({ e, onDone, onCreated }: { e: Partial<Entity> & { type
           Annuler
         </Btn>
         <span className="grow" />
-        {!isNew && (
+        {!isNew && canDelete && (
           <Btn
             kind="danger"
             icon={armed ? "TriangleAlert" : "Trash2"}
@@ -349,6 +400,108 @@ export function EditForm({ e, onDone, onCreated }: { e: Partial<Entity> & { type
             {armed ? "Confirmer la suppression" : "Supprimer"}
           </Btn>
         )}
+      </div>
+    </div>
+  );
+}
+
+/** Modification d'un déclarant à relire : la DSI la marque comme revue ou pose une question. */
+function ReviewBox({ e, onHistory }: { e: Entity; onHistory: () => void }) {
+  const isDsi = useStore((s) => s.isDsi)();
+  const me = useStore((s) => s.username)();
+  const review = useStore((s) => s.reviewEntity);
+  const answer = useStore((s) => s.answerQuestion);
+  const notify = useStore((s) => s.notify);
+  const [q, setQ] = useState<string | null>(null);
+  const [a, setA] = useState("");
+  const f = e.f;
+  const question = f.review === "Question";
+  if (!isDsi && f.reviewBy !== me) return null;
+  return (
+    <div className={`callout ${question ? "warn" : ""} mb`}>
+      <Icon name={question ? "MessageCircleQuestion" : "Eye"} />
+      <div className="grow stack-s">
+        <div>
+          {question ? (
+            <>
+              <b>Question de {f.dsiQuestionBy || "la DSI"}</b> à {f.reviewByName || f.reviewBy}
+            </>
+          ) : (
+            <>
+              <b>Modifiée par {f.reviewByName || f.reviewBy}</b> le {fmtDate(f.reviewAt, true)}, à relire par la DSI
+            </>
+          )}
+          {f.reviewFields?.length > 0 && <div className="muted small">Champs touchés : {f.reviewFields.map((k: string) => fieldsFor("application").find((d) => d.key === k)?.label || k).join(", ")}</div>}
+        </div>
+        {f.dsiQuestion && <div className="quote">{f.dsiQuestion}</div>}
+        {f.dsiAnswer && (
+          <div className="small">
+            <b>Réponse :</b> {f.dsiAnswer}
+          </div>
+        )}
+        {question && !isDsi && (
+          <div className="row gap-s">
+            <input className="grow" placeholder="Votre réponse…" value={a} onChange={(ev) => setA(ev.target.value)} />
+            <Btn small kind="primary" icon="Send" disabled={!a.trim()} onClick={() => (answer(e.id, a.trim()), setA(""), notify("Réponse envoyée à la DSI"))}>
+              Répondre
+            </Btn>
+          </div>
+        )}
+        {isDsi && q === null && (
+          <div className="row gap-s">
+            <Btn small kind="primary" icon="CircleCheck" onClick={() => (review(e.id, "done"), notify("Modification relue"))}>
+              Marquer comme revue
+            </Btn>
+            <Btn small icon="MessageCircleQuestion" onClick={() => setQ("")}>
+              Poser une question
+            </Btn>
+            <Btn small kind="ghost" icon="History" onClick={onHistory}>
+              Voir l'historique
+            </Btn>
+          </div>
+        )}
+        {isDsi && q !== null && (
+          <div className="stack-s">
+            <textarea rows={2} autoFocus placeholder="Ex. Pouvez-vous préciser qui paie l'abonnement ?" value={q} onChange={(ev) => setQ(ev.target.value)} />
+            <div className="row gap-s">
+              <Btn small kind="primary" icon="Send" disabled={!q.trim()} onClick={() => (review(e.id, "question", q.trim()), setQ(null), notify("Question envoyée au déclarant"))}>
+                Envoyer la question
+              </Btn>
+              <Btn small kind="ghost" onClick={() => setQ(null)}>
+                Annuler
+              </Btn>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Sans serveur IA : la requête à copier dans l'assistant de son choix, et une recherche web prête. */
+function WatchFallback({ e, prompt, onClose }: { e: Entity; prompt: string; onClose: () => void }) {
+  const notify = useStore((s) => s.notify);
+  const text = prompt || `Quelles alternatives à ${e.name}${e.f.editor ? ` (${e.f.editor})` : ""} existent sur le marché, en privilégiant les éditeurs européens ?`;
+  return (
+    <div className="callout mb">
+      <Icon name="Compass" />
+      <div className="grow stack-s">
+        <div>
+          <b>Veille du marché</b> : aucun serveur IA n'est encore branché. Copiez cette demande dans l'assistant IA de Dyneff, puis collez la réponse dans le champ « Veille du marché » de la fiche.
+        </div>
+        <textarea readOnly rows={5} value={text} />
+        <div className="row gap-s">
+          <Btn small icon="Copy" onClick={() => navigator.clipboard.writeText(text).then(() => notify("Demande copiée"))}>
+            Copier la demande
+          </Btn>
+          <a className="btn btn-sm" href={`https://www.google.com/search?q=${encodeURIComponent(`alternative ${e.name} ${e.f.editor || ""} logiciel`)}`} target="_blank" rel="noreferrer">
+            Chercher sur le web
+          </a>
+          <span className="grow" />
+          <Btn small kind="ghost" onClick={onClose}>
+            Fermer
+          </Btn>
+        </div>
       </div>
     </div>
   );

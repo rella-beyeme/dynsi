@@ -6,11 +6,13 @@ import crypto from "node:crypto";
 import { q, tx } from "../db.js";
 import { audit } from "../audit.js";
 import { ROLES, BUSINESS_RELATIONS, DECLARANT_RELATIONS, canWriteType, ownPending, requireRole } from "../security.js";
+import { config } from "../config.js";
 import { runConnector } from "../connectors/index.js";
 
 export const dataRouter = express.Router();
 
-const TYPES = ["application", "process", "infra", "data", "flow", "actor", "site", "vendor", "risk"];
+const TYPES = ["application", "process", "infra", "data", "flow", "actor", "site", "vendor", "risk", "device", "profile", "arrival"];
+const ALT_STATUSES = ["Analysée", "Envisagée", "À prioriser", "En cours de déploiement", "Déployée"];
 const RELATIONS = {
   supports: [["application"], ["process"]],
   hosted_on: [["application", "infra"], ["infra"]],
@@ -50,13 +52,24 @@ function cleanAlternatives(v) {
           o[k] = k === "difficulty" ? Math.min(5, Math.max(1, Math.round(x))) : x;
         } else o[k] = String(x).slice(0, lim);
       }
-      if (o.status && !["À étudier", "Retenue", "Écartée"].includes(o.status)) delete o.status;
+      if (o.status && !ALT_STATUSES.includes(o.status)) delete o.status;
       return o;
     })
     .filter((a) => a.name);
 }
 /** Champs tenus par le serveur (circuit déclaration → validation) */
-const SERVER_FIELDS = ["validation", "validatedBy", "validatedAt", "declaredBy", "declaredByName"];
+const SERVER_FIELDS = ["validation", "validatedBy", "validatedAt", "declaredBy", "declaredByName", "review", "reviewBy", "reviewByName", "reviewAt", "reviewFields", "dsiQuestion", "dsiQuestionBy", "dsiQuestionAt", "dsiAnswer", "dsiAnswerAt"];
+/** Fiche modifiée par un déclarant : la modification s'applique et la DSI la relit. */
+function markForReview(fields, u, changed) {
+  const prev = fields.review === "Question" ? fields.reviewFields || [] : [];
+  Object.assign(fields, {
+    review: fields.review === "Question" ? "Question" : "À revoir",
+    reviewBy: u.username,
+    reviewByName: u.display_name || u.username,
+    reviewAt: new Date().toISOString(),
+    reviewFields: [...new Set([...(fields.reviewFields || []), ...prev, ...changed])].slice(0, 60),
+  });
+}
 
 /** Liste blanche des champs : clés simples, valeurs scalaires ou listes de chaînes. */
 export function cleanFields(f) {
@@ -93,7 +106,7 @@ dataRouter.get("/bootstrap", wrap(async (req, res) => {
     q("SELECT * FROM discovery_source ORDER BY id"),
     q("SELECT * FROM discovery_item ORDER BY last_seen DESC LIMIT 2000"),
     q("SELECT * FROM vendor_answer"),
-    q("SELECT * FROM diagram WHERE deleted_at IS NULL ORDER BY updated_at DESC"),
+    q("SELECT * FROM diagram WHERE deleted_at IS NULL AND (published OR owner = $1) ORDER BY published DESC, updated_at DESC", [user(req).username]),
     q("SELECT diagram_id, n, at, author, comment, status, elements, linked_ids, source_revision FROM diagram_revision ORDER BY diagram_id, n"),
     q("SELECT * FROM saved_view ORDER BY created_at DESC"),
     q(`SELECT * FROM audit_log WHERE action NOT IN ('login','logout','login_failed','login_refused') ORDER BY at DESC LIMIT 500`),
@@ -117,7 +130,8 @@ dataRouter.get("/bootstrap", wrap(async (req, res) => {
     discoverySources: srcs.rows.map((s) => ({ id: s.id, name: s.name, kind: s.kind, feeds: s.feeds, mode: s.mode, enabled: s.enabled, lastRun: s.last_run, note: s.last_error ? `Dernière erreur : ${s.last_error}` : s.note || undefined })),
     discovery: disc.rows.map((d) => ({ ...d.data, id: d.id, sourceId: d.source_id, kind: d.kind, label: d.label, status: d.status, matchedEntityId: d.matched_entity_id || undefined, firstSeen: d.first_seen, lastSeen: d.last_seen })),
     vendorAnswers,
-    diagrams: dgs.rows.map((d) => ({ id: d.id, name: d.name, description: d.description || undefined, elements: d.elements, files: d.files, updatedAt: d.updated_at, updatedBy: d.updated_by, generation: d.generation, revisions: revByDiagram[d.id] || [] })),
+    diagrams: dgs.rows.map((d) => ({ id: d.id, name: d.name, description: d.description || undefined, elements: d.elements, files: d.files, updatedAt: d.updated_at, updatedBy: d.updated_by, generation: d.generation, owner: d.owner || undefined, published: d.published, revisions: revByDiagram[d.id] || [] })),
+    ai: !!(config.ai.url && config.ai.model),
     views: views.rows.map((v) => ({ ...v.params, id: v.id, name: v.name, createdBy: v.created_by, createdAt: v.created_at })),
     audit: aud.rows.map((a) => ({ id: String(a.id), at: a.at, by: a.username || "Système", action: ACTION_FR[a.action] || a.action, target: a.target_label || a.target_id || "", targetType: a.target_type || undefined, targetId: a.target_id || undefined, detail: a.detail?.text || undefined })),
     customFields: Object.fromEntries(cfs.rows.map((c) => [c.entity_type, c.fields])),
@@ -146,10 +160,15 @@ dataRouter.put("/entities/:id", wrap(async (req, res) => {
     const before = (await c.query("SELECT * FROM entity WHERE id=$1 FOR UPDATE", [id])).rows[0];
     if (before && before.type !== b.type) throw new HttpError(409, "Le type d'un objet ne peut pas changer");
     if (before && !canWriteType(u, before.type)) throw new HttpError(403, "Droits insuffisants");
-    if (u.role === "declarant" && before && !ownPending(u, before)) throw new HttpError(403, "Seules vos déclarations en attente de validation sont modifiables");
     if (b.type === "application") {
       if (before) {
         for (const k of SERVER_FIELDS) if (before.fields?.[k] !== undefined) fields[k] = before.fields[k];
+        // Un déclarant modifie une fiche existante : la modification s'applique, la DSI la relit
+        if (u.role === "declarant" && !ownPending(u, before)) {
+          const changed = Object.keys({ ...before.fields, ...fields }).filter((k) => !SERVER_FIELDS.includes(k) && JSON.stringify(before.fields[k]) !== JSON.stringify(fields[k]));
+          if (before.name !== name) changed.unshift("nom");
+          if (changed.length) markForReview(fields, u, changed);
+        }
       } else if (u.role === "declarant") Object.assign(fields, { validation: "À valider", declaredBy: u.username, declaredByName: u.display_name || u.username });
       else fields.validation = "Validée";
       if (fields.parentSolution === id) throw new HttpError(400, "Une solution ne peut pas faire partie d'elle-même");
@@ -168,7 +187,7 @@ dataRouter.put("/entities/:id", wrap(async (req, res) => {
       if (before.name !== name) changed.unshift("nom");
       if ((before.code || null) !== code) changed.push("code");
       if (changed.length)
-        await audit(req, "modification", b.type, id, { text: `Champs : ${changed.join(", ")}`, before: pick(before, changed), after: pick(row, changed) }, name, c);
+        await audit(req, "modification", b.type, id, { text: `${u.role === "declarant" && fields.review ? "Modification par un déclarant, à revoir par la DSI. " : ""}Champs : ${changed.filter((k) => !SERVER_FIELDS.includes(k)).join(", ")}`, before: pick(before, changed), after: pick(row, changed) }, name, c);
     } else {
       row = (await c.query(
         `INSERT INTO entity (id, type, name, code, description, fields, source, created_by, updated_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$8) RETURNING *`,
@@ -226,6 +245,85 @@ dataRouter.post("/entities/:id/validate", requireRole("editor"), wrap(async (req
   res.json(mapEntity(out));
 }));
 
+/** La DSI relit une modification de déclarant : « revue » (on efface la marque) ou question au déclarant. */
+dataRouter.post("/entities/:id/review", requireRole("editor"), wrap(async (req, res) => {
+  const { action, text } = req.body || {};
+  if (!["done", "question"].includes(action)) throw new HttpError(400, "Action inconnue");
+  const question = str(text, 2000)?.trim();
+  if (action === "question" && !question) throw new HttpError(400, "La question est vide");
+  const out = await tx(async (c) => {
+    const e = (await c.query("SELECT * FROM entity WHERE id=$1 FOR UPDATE", [req.params.id])).rows[0];
+    if (!e || e.type !== "application") throw new HttpError(404, "Fiche introuvable");
+    const f = { ...e.fields };
+    if (action === "done") {
+      if (!f.review) throw new HttpError(409, "Cette fiche n'est pas à revoir");
+      for (const k of ["review", "reviewBy", "reviewByName", "reviewAt", "reviewFields", "dsiQuestion", "dsiQuestionBy", "dsiQuestionAt", "dsiAnswer", "dsiAnswerAt"]) delete f[k];
+    } else Object.assign(f, { review: "Question", dsiQuestion: question, dsiQuestionBy: who(req), dsiQuestionAt: new Date().toISOString(), dsiAnswer: undefined, dsiAnswerAt: undefined });
+    const row = (await c.query("UPDATE entity SET fields=$2, version=version+1, updated_at=now() WHERE id=$1 RETURNING *", [e.id, JSON.parse(JSON.stringify(f))])).rows[0];
+    await audit(req, action === "done" ? "validation" : "modification", "application", e.id, { text: action === "done" ? `Modification de ${e.fields.reviewByName || "un déclarant"} relue par la DSI` : `Question de la DSI : ${question}` }, e.name, c);
+    return row;
+  });
+  res.json(mapEntity(out));
+}));
+
+/** Le déclarant répond à la question de la DSI ; la fiche repasse « à revoir ». */
+dataRouter.post("/entities/:id/answer", wrap(async (req, res) => {
+  const answer = str(req.body?.text, 2000)?.trim();
+  if (!answer) throw new HttpError(400, "La réponse est vide");
+  const u = user(req);
+  const out = await tx(async (c) => {
+    const e = (await c.query("SELECT * FROM entity WHERE id=$1 FOR UPDATE", [req.params.id])).rows[0];
+    if (!e || e.fields?.review !== "Question") throw new HttpError(409, "Aucune question en attente sur cette fiche");
+    if (e.fields.reviewBy !== u.username && ROLES[u.role] < ROLES.editor) throw new HttpError(403, "La question s'adresse à une autre personne");
+    const f = { ...e.fields, review: "À revoir", dsiAnswer: answer, dsiAnswerAt: new Date().toISOString() };
+    const row = (await c.query("UPDATE entity SET fields=$2, version=version+1, updated_at=now() WHERE id=$1 RETURNING *", [e.id, f])).rows[0];
+    await audit(req, "modification", "application", e.id, { text: `Réponse à la DSI : ${answer}` }, e.name, c);
+    return row;
+  });
+  res.json(mapEntity(out));
+}));
+
+/** Veille du marché (DSI) : cherche les alternatives à une solution via le serveur IA configuré. */
+dataRouter.post("/entities/:id/watch", requireRole("editor"), wrap(async (req, res) => {
+  const e = (await q("SELECT * FROM entity WHERE id=$1 AND type='application'", [req.params.id])).rows[0];
+  if (!e) throw new HttpError(404, "Solution introuvable");
+  const prompt = watchPrompt(e);
+  if (!config.ai.url || !config.ai.model) return res.status(501).json({ error: "Aucun serveur IA n'est configuré (AI_URL, AI_MODEL).", prompt });
+  let text;
+  try {
+    const r = await fetch(`${config.ai.url}/chat/completions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...(config.ai.key ? { Authorization: `Bearer ${config.ai.key}` } : {}) },
+      body: JSON.stringify({ model: config.ai.model, temperature: 0.2, messages: [{ role: "system", content: "Tu es analyste des marchés logiciels pour la DSI d'un distributeur d'énergie français. Réponds en français, sans inventer : si tu n'es pas sûr d'un produit, dis-le." }, { role: "user", content: prompt }] }),
+      signal: AbortSignal.timeout(90000),
+    });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    text = (await r.json())?.choices?.[0]?.message?.content?.trim();
+  } catch (err) {
+    throw new HttpError(502, `Le serveur IA n'a pas répondu : ${err.message}`);
+  }
+  if (!text) throw new HttpError(502, "Le serveur IA a renvoyé une réponse vide");
+  const stamp = `Veille du ${new Date().toLocaleDateString("fr-FR")} (${config.ai.model}) :\n`;
+  const fields = { ...e.fields, marketWatch: (stamp + text).slice(0, 4000) };
+  const row = (await q("UPDATE entity SET fields=$2, version=version+1, updated_by=$3, updated_at=now() WHERE id=$1 RETURNING *", [e.id, fields, who(req)])).rows[0];
+  await audit(req, "modification", "application", e.id, { text: "Veille du marché mise à jour (serveur IA)" }, e.name);
+  res.json(mapEntity(row));
+}));
+
+function watchPrompt(e) {
+  const f = e.fields || {};
+  const known = (f.alternatives || []).map((a) => a.name).filter(Boolean);
+  return [
+    `Solution actuelle : ${e.name}${f.editor ? ` (éditeur : ${f.editor})` : ""}.`,
+    f.solutionType ? `Type : ${[].concat(f.solutionType).join(", ")}.` : "",
+    f.businessPurpose ? `Usage chez Dyneff : ${f.businessPurpose}` : "",
+    f.hosting ? `Hébergement actuel : ${f.hosting}.` : "",
+    f.realUsersUser || f.licensesTotal ? `Utilisateurs : environ ${f.realUsersUser || f.licensesTotal}.` : "",
+    known.length ? `Alternatives déjà connues : ${known.join(", ")}.` : "",
+    "Liste 3 à 6 solutions du marché qui pourraient la remplacer, en privilégiant les éditeurs européens. Pour chacune : nom, éditeur, mode (SaaS ou installé), ordre de grandeur de prix si connu, points forts, points faibles, difficulté de migration (1 à 5). Termine par les questions à poser aux éditeurs.",
+  ].filter(Boolean).join("\n");
+}
+
 // ---------------------------------------------------------------------
 // Relations
 // ---------------------------------------------------------------------
@@ -240,10 +338,15 @@ dataRouter.post("/relations", wrap(async (req, res) => {
   const ents = (await q("SELECT id, type, name, fields FROM entity WHERE id = ANY($1)", [[from, to]])).rows;
   const a = ents.find((e) => e.id === from), b = ents.find((e) => e.id === to);
   if (!a || !b) throw new HttpError(404, "Objet introuvable");
-  if (u.role === "declarant" && !ownPending(u, a)) throw new HttpError(403, "Liens possibles uniquement depuis vos déclarations en attente");
+  if (u.role === "declarant" && a.type !== "application") throw new HttpError(403, "Liens possibles uniquement depuis une fiche Solution");
   if (!meta[0].includes(a.type) || !meta[1].includes(b.type)) throw new HttpError(400, "Ce lien n'est pas autorisé entre ces types d'objets");
   await tx(async (c) => {
     await c.query("INSERT INTO relation (id, kind, from_id, to_id, role, created_by) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING", [id, kind, from, to, str(role, 60), who(req)]);
+    if (u.role === "declarant" && !ownPending(u, a)) {
+      const f = { ...a.fields };
+      markForReview(f, u, ["liens"]);
+      await c.query("UPDATE entity SET fields=$2, updated_at=now() WHERE id=$1", [a.id, f]);
+    }
     await audit(req, "modification", a.type, a.id, { text: `Lien ajouté → ${b.name}${role ? ` (${role})` : ""}`, kind }, a.name, c);
   });
   res.json({ ok: true });
@@ -253,10 +356,15 @@ dataRouter.delete("/relations/:id", wrap(async (req, res) => {
   const r = (await q("SELECT r.*, a.name an, a.type at, a.fields af, b.name bn FROM relation r JOIN entity a ON a.id=r.from_id JOIN entity b ON b.id=r.to_id WHERE r.id=$1", [req.params.id])).rows[0];
   if (!r) return res.json({ ok: true });
   const u = user(req);
-  const declarantOk = u.role === "declarant" && DECLARANT_RELATIONS.includes(r.kind) && ownPending(u, { type: r.at, fields: r.af });
+  const declarantOk = u.role === "declarant" && DECLARANT_RELATIONS.includes(r.kind) && r.at === "application";
   if (ROLES[u.role] < ROLES.editor && !(u.role === "business" && BUSINESS_RELATIONS.includes(r.kind)) && !declarantOk) throw new HttpError(403, "Droits insuffisants");
   await tx(async (c) => {
     await c.query("DELETE FROM relation WHERE id=$1", [r.id]);
+    if (u.role === "declarant" && !ownPending(u, { type: r.at, fields: r.af })) {
+      const f = { ...r.af };
+      markForReview(f, u, ["liens"]);
+      await c.query("UPDATE entity SET fields=$2, updated_at=now() WHERE id=$1", [r.from_id, f]);
+    }
     await audit(req, "modification", r.at, r.from_id, { text: `Lien retiré → ${r.bn}`, kind: r.kind }, r.an, c);
   });
   res.json({ ok: true });
@@ -342,13 +450,15 @@ dataRouter.put("/diagrams/:id", wrap(async (req, res) => {
   if (!ID_RE.test(id)) throw new HttpError(400, "Identifiant invalide");
   const { name, description, elements, files } = req.body || {};
   if (!Array.isArray(elements)) throw new HttpError(400, "Éléments invalides");
-  const existing = (await q("SELECT id, deleted_at FROM diagram WHERE id=$1", [id])).rows[0];
+  const existing = (await q("SELECT id, deleted_at, owner, published FROM diagram WHERE id=$1", [id])).rows[0];
   if (existing?.deleted_at) throw new HttpError(409, "Schéma supprimé");
+  if (existing && !existing.published && existing.owner && existing.owner !== user(req).username) throw new HttpError(403, "Ce brouillon appartient à une autre personne");
   if (existing) {
     await q("UPDATE diagram SET name=$2, description=$3, elements=$4, files=$5, updated_by=$6, updated_at=now() WHERE id=$1", [id, str(name, 200) || "Sans titre", str(description, 1000), JSON.stringify(elements), files || {}, who(req)]);
   } else {
-    await q("INSERT INTO diagram (id, name, description, elements, files, created_by, updated_by) VALUES ($1,$2,$3,$4,$5,$6,$6)", [id, str(name, 200) || "Sans titre", str(description, 1000), JSON.stringify(elements), files || {}, who(req)]);
-    await audit(req, "création", "schéma", id, {}, name);
+    // Un nouveau schéma est un brouillon personnel tant qu'il n'est pas publié
+    await q("INSERT INTO diagram (id, name, description, elements, files, created_by, updated_by, owner, published) VALUES ($1,$2,$3,$4,$5,$6,$6,$7,false)", [id, str(name, 200) || "Sans titre", str(description, 1000), JSON.stringify(elements), files || {}, who(req), user(req).username]);
+    await audit(req, "création", "schéma", id, { text: "Brouillon personnel" }, name);
   }
   res.json({ ok: true });
 }));
@@ -361,6 +471,7 @@ dataRouter.post("/diagrams/:id/revisions", wrap(async (req, res) => {
   const rev = await tx(async (c) => {
     const d = (await c.query("SELECT * FROM diagram WHERE id=$1 AND deleted_at IS NULL FOR UPDATE", [req.params.id])).rows[0];
     if (!d) throw new HttpError(404, "Schéma introuvable");
+    if (!d.published && d.owner && d.owner !== user(req).username) throw new HttpError(403, "Ce brouillon appartient à une autre personne");
     const els = Array.isArray(elements) ? elements : d.elements;
     if (Array.isArray(elements)) await c.query("UPDATE diagram SET elements=$2, updated_at=now(), updated_by=$3 WHERE id=$1", [d.id, JSON.stringify(els), who(req)]);
     const json = JSON.stringify(els);
@@ -386,7 +497,22 @@ dataRouter.patch("/diagrams/:id/revisions/:n", requireRole("editor"), wrap(async
   res.json({ ok: true });
 }));
 
-dataRouter.delete("/diagrams/:id", requireRole("editor"), wrap(async (req, res) => {
+/** Publication d'un brouillon : il devient visible de tous. */
+dataRouter.post("/diagrams/:id/publish", wrap(async (req, res) => {
+  if (!canDraw(req)) throw new HttpError(403, "Droits insuffisants");
+  const d = (await q("SELECT id, name, owner, published FROM diagram WHERE id=$1 AND deleted_at IS NULL", [req.params.id])).rows[0];
+  if (!d) throw new HttpError(404, "Schéma introuvable");
+  if (d.owner && d.owner !== user(req).username && ROLES[user(req).role] < ROLES.editor) throw new HttpError(403, "Seul son auteur peut publier ce brouillon");
+  await q("UPDATE diagram SET published=true, published_at=now(), updated_at=now() WHERE id=$1", [d.id]);
+  await audit(req, "modification", "schéma", d.id, { text: "Schéma publié : visible de tous" }, d.name);
+  res.json({ ok: true });
+}));
+
+dataRouter.delete("/diagrams/:id", wrap(async (req, res) => {
+  const cur = (await q("SELECT owner, published FROM diagram WHERE id=$1 AND deleted_at IS NULL", [req.params.id])).rows[0];
+  if (!cur) return res.json({ ok: true });
+  const ownDraft = !cur.published && cur.owner === user(req).username;
+  if (!ownDraft && ROLES[user(req).role] < ROLES.editor) throw new HttpError(403, "Droits insuffisants");
   const d = (await q("UPDATE diagram SET deleted_at=now(), updated_by=$2 WHERE id=$1 AND deleted_at IS NULL RETURNING name", [req.params.id, who(req)])).rows[0];
   if (d) await audit(req, "suppression", "schéma", req.params.id, { text: "Suppression logique : les versions restent conservées" }, d.name);
   res.json({ ok: true });

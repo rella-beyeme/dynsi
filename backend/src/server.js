@@ -8,6 +8,7 @@ import { seed } from "./seed.js";
 import { authRouter } from "./auth/routes.js";
 import { dataRouter } from "./routes/data.js";
 import { adminRouter } from "./routes/admin.js";
+import { probeRouter } from "./routes/probe.js";
 import { csrf, requireAuth } from "./security.js";
 import { scheduleConnectors, syncSourceFlags } from "./connectors/index.js";
 
@@ -37,6 +38,8 @@ app.use(
 );
 
 app.get("/healthz", (req, res) => res.json({ ok: true }));
+// Sondes de découverte : jeton dédié, sans session (avant le contrôle CSRF et l'authentification)
+app.use("/api/probe", probeRouter);
 app.use("/auth", csrf, authRouter);
 app.use("/api", csrf, requireAuth);
 app.use("/api/admin", adminRouter);
@@ -53,5 +56,5 @@ await seed();
 await syncSourceFlags();
 scheduleConnectors();
 app.listen(config.port, () => {
-  console.log(`[DynSI] API sur le port ${config.port} — comptes locaux : ${config.localAuth ? "oui" : "non"}, Entra ID : ${config.entra.enabled ? "oui" : "non"}, AD : ${config.ldap.enabled ? "oui" : "non"}${config.devLogin ? ", connexion de démo ACTIVE" : ""}`);
+  console.log(`[DynMapSI] API sur le port ${config.port} — comptes locaux : ${config.localAuth ? "oui" : "non"}, Entra ID : ${config.entra.enabled ? "oui" : "non"}, AD : ${config.ldap.enabled ? "oui" : "non"}${config.devLogin ? ", connexion de démo ACTIVE" : ""}`);
 });

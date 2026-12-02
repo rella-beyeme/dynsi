@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-export type Page = "accueil" | "referentiel" | "usages" | "carto" | "studio" | "couts" | "conformite" | "risques" | "fournisseurs" | "decouverte" | "journal" | "parametres";
+export type Page = "accueil" | "referentiel" | "usages" | "carto" | "studio" | "couts" | "conformite" | "risques" | "fournisseurs" | "decouverte" | "capacite" | "parc" | "arrivees" | "journal" | "parametres";
 
 export interface Route {
   page: Page;

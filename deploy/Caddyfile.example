@@ -1,20 +1,20 @@
 # =====================================================================
-# DynSI — reverse proxy HTTPS (Caddy), à copier dans /etc/caddy/Caddyfile
+# DynMapSI — reverse proxy HTTPS (Caddy), à copier dans /etc/caddy/Caddyfile
 # puis :  sudo systemctl reload caddy
-# Remplacez dynsi.dyneff.fr par votre nom et gardez le port de HTTP_PORT (.env).
+# Remplacez dynmapsi.dyneff.fr par votre nom et gardez le port de HTTP_PORT (.env).
 # Choisissez UN des trois cas ci-dessous et supprimez les deux autres.
 # =====================================================================
 
 # --- Cas A : le nom est public et le serveur joignable depuis Internet sur les ports 80 et 443.
 #     Caddy obtient et renouvelle seul un certificat Let's Encrypt.
-dynsi.dyneff.fr {
+dynmapsi.dyneff.fr {
 	encode zstd gzip
 	reverse_proxy 127.0.0.1:8083
 }
 
 # --- Cas B : serveur interne, certificat fourni par la DSI (AC interne ou certificat wildcard).
 #     Déposez les fichiers dans /etc/caddy/certs/ (lisibles par l'utilisateur caddy).
-# dynsi.dyneff.fr {
+# dynmapsi.dyneff.fr {
 # 	tls /etc/caddy/certs/dynsi.crt /etc/caddy/certs/dynsi.key
 # 	encode zstd gzip
 # 	reverse_proxy 127.0.0.1:8083
@@ -22,7 +22,7 @@ dynsi.dyneff.fr {
 
 # --- Cas C : test interne rapide, certificat auto-signé par Caddy (alerte dans le navigateur
 #     tant que l'autorité racine de Caddy n'est pas installée sur les postes).
-# dynsi.dyneff.fr {
+# dynmapsi.dyneff.fr {
 # 	tls internal
 # 	encode zstd gzip
 # 	reverse_proxy 127.0.0.1:8083

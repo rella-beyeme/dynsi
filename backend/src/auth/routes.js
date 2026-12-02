@@ -101,7 +101,7 @@ async function localLogin(req, res, u, login, password) {
     if (lock) await audit(req, "verrouillage", "app_user", u.id, { username: u.username, text: `${LOCK_AFTER} erreurs : verrouillé ${LOCK_MINUTES} min` }, u.display_name || u.username);
     return fail("mot de passe incorrect");
   }
-  if (!u.active) return fail("compte désactivé", "Compte désactivé dans DynSI. Contactez la DSI.", 403);
+  if (!u.active) return fail("compte désactivé", "Compte désactivé dans DynMapSI. Contactez la DSI.", 403);
   const fresh = (await q("UPDATE app_user SET failed_logins=0, locked_until=NULL, last_login_at=now() WHERE id=$1 RETURNING *", [u.id])).rows[0];
   await openSession(req, fresh);
   await audit(req, "login", "app_user", u.id, { source: "local" }, u.display_name || u.username);
@@ -113,7 +113,7 @@ authRouter.post("/password", loginLimiter, async (req, res) => {
   const s = req.session?.user;
   if (!s) return res.status(401).json({ error: "Non connecté" });
   const u = (await q("SELECT * FROM app_user WHERE id=$1 AND auth_source='local' AND active", [s.id])).rows[0];
-  if (!u) return res.status(400).json({ error: "Seuls les comptes locaux ont un mot de passe DynSI." });
+  if (!u) return res.status(400).json({ error: "Seuls les comptes locaux ont un mot de passe DynMapSI." });
   const { current, next } = req.body || {};
   if (!(await verifyPassword(current, u.password_hash))) {
     await audit(req, "password_failed", "app_user", u.id, { text: "Mot de passe actuel incorrect" }, u.display_name || u.username);
@@ -159,8 +159,8 @@ async function adLogin(req, res, username, password) {
 // ---- Connexion de démonstration (jamais en production) ----
 authRouter.post("/dev/login", async (req, res) => {
   if (!config.devLogin) return res.status(404).end();
-  const role = ["superadmin", "admin", "editor", "business", "declarant", "reader"].includes(req.body?.role) ? req.body.role : "reader";
-  const names = { superadmin: "Super administrateur (démo)", admin: "Rémi (Méthodes & Process)", editor: "Raphaël (Infrastructure)", business: "Contributeur Qualité", declarant: "Référent GazElec (déclarant)", reader: "Lecteur" };
+  const role = ["superadmin", "admin", "editor", "infra", "business", "declarant", "reader"].includes(req.body?.role) ? req.body.role : "reader";
+  const names = { superadmin: "Super administrateur (démo)", admin: "Rémi (Méthodes & Process)", editor: "Raphaël (DSI)", infra: "Lionel (Infrastructure)", business: "Contributeur Qualité", declarant: "Référent GazElec (déclarant)", reader: "Lecteur" };
   const r = await q(
     `INSERT INTO app_user (username, auth_source, display_name, role, last_login_at) VALUES ($1,'dev',$2,$3, now())
      ON CONFLICT (auth_source, username) DO UPDATE SET role=EXCLUDED.role, last_login_at=now() RETURNING *`,

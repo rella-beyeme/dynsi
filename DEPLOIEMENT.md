@@ -1,6 +1,6 @@
-# Déployer DynSI — de GitHub au serveur Ubuntu
+# Déployer DynMapSI — de GitHub au serveur Ubuntu
 
-Ce guide va du code sur votre poste à DynSI ouvert en HTTPS, en une heure environ.
+Ce guide va du code sur votre poste à DynMapSI ouvert en HTTPS, en une heure environ.
 Chaque étape se termine par un **contrôle** : ne passez à la suivante que s'il est bon.
 
 | Étape | Où | Durée |
@@ -16,14 +16,14 @@ Chaque étape se termine par un **contrôle** : ne passez à la suivante que s'i
 | 8. Premier accès et sauvegardes | navigateur + serveur | 5 min |
 
 Dans les commandes, remplacez ce qui est entre `<…>` :
-`<compte>` = votre compte ou organisation GitHub, `dynsi.dyneff.fr` = le nom choisi pour l'application.
+`<compte>` = votre compte ou organisation GitHub, `dynmapsi.dyneff.fr` = le nom choisi pour l'application.
 
 ---
 
 ## 0. Prérequis
 
 - **Serveur** : Ubuntu Server 22.04, 24.04 ou 26.04 LTS (64 bits), 2 vCPU, **4 Go de RAM** (la construction du front en a besoin), 20 Go de disque, un compte avec `sudo`.
-- **Nom DNS** : `dynsi.dyneff.fr` doit pointer vers l'adresse IP du serveur (DNS interne ou public).
+- **Nom DNS** : `dynmapsi.dyneff.fr` doit pointer vers l'adresse IP du serveur (DNS interne ou public).
 - **Flux sortants autorisés depuis le serveur** :
   - `github.com` (port 22 pour SSH, ou 443) ;
   - `download.docker.com`, `registry-1.docker.io`, `auth.docker.io`, `production.cloudflare.docker.com` (images Docker) ;
@@ -172,7 +172,7 @@ cat ~/.ssh/dynsi_deploy.pub
 ```
 
 Copiez la ligne affichée, puis sur GitHub : dépôt `dynsi` → **Settings → Deploy keys → Add deploy key** :
-titre `serveur DynSI`, collez la clé, **ne cochez pas** *Allow write access*.
+titre `serveur DynMapSI`, collez la clé, **ne cochez pas** *Allow write access*.
 
 ```bash
 # 2. Raccourci SSH qui utilise cette clé
@@ -215,7 +215,7 @@ Renseignez au minimum :
 
 | Variable | Valeur |
 |---|---|
-| `PUBLIC_URL` | l'adresse **exacte** tapée dans le navigateur, sans `/` final : `https://dynsi.dyneff.fr` |
+| `PUBLIC_URL` | l'adresse **exacte** tapée dans le navigateur, sans `/` final : `https://dynmapsi.dyneff.fr` |
 | Connexion | le bloc **Active Directory** (5A) et/ou **Entra ID** (5B) |
 
 Laissez le reste par défaut. En particulier :
@@ -241,7 +241,7 @@ Enregistrez avec `Ctrl+O`, `Entrée`, puis quittez avec `Ctrl+X`.
 ### 5A. Active Directory (LDAPS)
 
 1. **Compte de service** : un utilisateur AD standard, sans droits particuliers (la lecture de l'annuaire suffit), mot de passe qui n'expire pas. Exemple : `svc-dynsi`.
-2. **Groupes** : créez `GG_DynSI_Admin`, `GG_DynSI_Contributeur`, `GG_DynSI_Metier`, `GG_DynSI_Declarant`, `GG_DynSI_Lecteur` ; mettez-vous dans `GG_DynSI_Admin`. Les groupes imbriqués sont pris en compte.
+2. **Groupes** : créez `GG_DynMapSI_Admin`, `GG_DynMapSI_Contributeur`, `GG_DynMapSI_Metier`, `GG_DynMapSI_Declarant`, `GG_DynMapSI_Lecteur` ; mettez-vous dans `GG_DynMapSI_Admin`. Les groupes imbriqués sont pris en compte.
 3. **Certificat de l'autorité interne** (pour vérifier le certificat du contrôleur de domaine). Sur un poste Windows du domaine, dans PowerShell :
    ```powershell
    certutil -ca.cert ca-interne.cer
@@ -266,22 +266,22 @@ Enregistrez avec `Ctrl+O`, `Entrée`, puis quittez avec `Ctrl+X`.
    LDAP_BIND_DN=CN=svc-dynsi,OU=Comptes de service,DC=dyneff,DC=local
    LDAP_BIND_PASSWORD=<mot de passe du compte de service>
    LDAP_DOMAIN=DYNEFF
-   LDAP_GROUP_ADMIN=CN=GG_DynSI_Admin,OU=Groupes,DC=dyneff,DC=local
+   LDAP_GROUP_ADMIN=CN=GG_DynMapSI_Admin,OU=Groupes,DC=dyneff,DC=local
    …  (les autres groupes, avec leur DN exact)
    ```
-   Pour obtenir le DN exact d'un compte ou d'un groupe, dans PowerShell : `(Get-ADGroup GG_DynSI_Admin).DistinguishedName`.
+   Pour obtenir le DN exact d'un compte ou d'un groupe, dans PowerShell : `(Get-ADGroup GG_DynMapSI_Admin).DistinguishedName`.
 
 ### 5B. Microsoft Entra ID (SSO)
 
 Portail <https://entra.microsoft.com> → **Applications → Inscriptions d'applications → Nouvelle inscription** :
 
-1. Nom `DynSI`, *Comptes dans cet annuaire d'organisation uniquement*.
-   URI de redirection, plateforme **Web** : `https://dynsi.dyneff.fr/auth/entra/callback` (exactement `PUBLIC_URL` + `/auth/entra/callback`).
+1. Nom `DynMapSI`, *Comptes dans cet annuaire d'organisation uniquement*.
+   URI de redirection, plateforme **Web** : `https://dynmapsi.dyneff.fr/auth/entra/callback` (exactement `PUBLIC_URL` + `/auth/entra/callback`).
 2. Page **Vue d'ensemble** : copiez *ID d'application (client)* → `ENTRA_CLIENT_ID`, et *ID de l'annuaire (locataire)* → `ENTRA_TENANT_ID`.
 3. **Certificats et secrets → Nouveau secret client** (24 mois) : copiez la **Valeur** (pas l'ID) → `ENTRA_CLIENT_SECRET`. Notez la date d'expiration dans votre agenda.
 4. **Rôles d'application → Créer un rôle**, cinq fois, *Membres autorisés : Utilisateurs/Groupes* :
-   `DynSI.Admin`, `DynSI.Editor`, `DynSI.Business`, `DynSI.Declarant`, `DynSI.Reader` (nom d'affichage libre, **valeur exacte**).
-5. **Applications d'entreprise → DynSI → Utilisateurs et groupes → Ajouter** : affectez-vous le rôle `DynSI.Admin`, puis les groupes aux autres rôles.
+   `DynMapSI.Admin`, `DynMapSI.Editor`, `DynMapSI.Business`, `DynMapSI.Declarant`, `DynMapSI.Reader` (nom d'affichage libre, **valeur exacte**).
+5. **Applications d'entreprise → DynMapSI → Utilisateurs et groupes → Ajouter** : affectez-vous le rôle `DynMapSI.Admin`, puis les groupes aux autres rôles.
    Dans **Propriétés**, mettez *Affectation requise* à **Oui** pour réserver l'accès aux personnes affectées.
 
 > Entra ID exige une adresse **https** : il ne fonctionne pas avec le test rapide en HTTP.
@@ -302,13 +302,13 @@ Ce second passage :
 3. démarre la base, l'API et le front ;
 4. attend que l'application réponde.
 
-**Contrôle** : la dernière ligne indique `✔ DynSI répond sur http://127.0.0.1:8083`, et :
+**Contrôle** : la dernière ligne indique `✔ DynMapSI répond sur http://127.0.0.1:8083`, et :
 
 ```bash
 docker compose ps        # db, backend et frontend « Up … (healthy) »
 docker compose logs backend | head -20
 # attendu : migrations appliquées, organigramme et référentiel de départ chargés,
-# puis « [DynSI] API sur le port 3001 — Entra ID : oui/non, AD : oui/non »
+# puis « [DynMapSI] API sur le port 3001 — Entra ID : oui/non, AD : oui/non »
 ```
 
 Les conteneurs redémarrent seuls après un redémarrage du serveur (`restart: unless-stopped`).
@@ -333,7 +333,7 @@ Collez le bloc correspondant à votre cas (modèles complets dans `deploy/Caddyf
 Exemple, cas A :
 
 ```caddy
-dynsi.dyneff.fr {
+dynmapsi.dyneff.fr {
 	encode zstd gzip
 	reverse_proxy 127.0.0.1:8083
 }
@@ -347,13 +347,13 @@ sudo systemctl reload caddy
 sudo journalctl -u caddy --since "5 min ago" | tail -20     # pas d'erreur de certificat
 ```
 
-**Contrôle** : `curl -sI https://dynsi.dyneff.fr | head -1` affiche `HTTP/2 200`.
+**Contrôle** : `curl -sI https://dynmapsi.dyneff.fr | head -1` affiche `HTTP/2 200`.
 
 ---
 
 ## 8. Premier accès et sauvegardes
 
-1. Ouvrez **https://dynsi.dyneff.fr** et connectez-vous. **La première personne connectée devient administratrice** si aucun administrateur n'existe encore.
+1. Ouvrez **https://dynmapsi.dyneff.fr** et connectez-vous. **La première personne connectée devient administratrice** si aucun administrateur n'existe encore.
 2. Vérifiez **Paramètres → Utilisateurs & droits** et **Journal d'audit** : votre connexion y figure.
 3. Le **Tableau de bord** affiche les 21 fiches « à confirmer » du référentiel de départ.
 4. **Reprendre l'atelier** fait dans la démonstration : *Paramètres → Reprendre un export de la démonstration*, avec le fichier ou le texte exporté depuis la démo.
@@ -370,7 +370,7 @@ sudo journalctl -u caddy --since "5 min ago" | tail -20     # pas d'erreur de ce
 
 ## Comptes locaux, super administrateur et comptes de test
 
-En plus de Microsoft et de l'AD, DynSI gère ses propres comptes : **e-mail + mot de passe**. Le mot de passe est haché (jamais stocké en clair) et le compte se verrouille 15 minutes après 5 erreurs. Le même formulaire de connexion accepte un e-mail de compte DynSI ou un identifiant Windows.
+En plus de Microsoft et de l'AD, DynMapSI gère ses propres comptes : **e-mail + mot de passe**. Le mot de passe est haché (jamais stocké en clair) et le compte se verrouille 15 minutes après 5 erreurs. Le même formulaire de connexion accepte un e-mail de compte DynMapSI ou un identifiant Windows.
 
 **Premier super administrateur** (sur le serveur, dans `/opt/dynsi`) :
 
@@ -378,12 +378,12 @@ En plus de Microsoft et de l'AD, DynSI gère ses propres comptes : **e-mail + mo
 docker compose exec backend node src/cli.js superadmin prenom.nom@dyneff.fr "Prénom Nom"
 ```
 
-Le mot de passe provisoire s'affiche **une seule fois**. À la première connexion, DynSI demande d'en choisir un nouveau : 12 caractères minimum et 3 types de caractères parmi minuscules, majuscules, chiffres et symboles.
+Le mot de passe provisoire s'affiche **une seule fois**. À la première connexion, DynMapSI demande d'en choisir un nouveau : 12 caractères minimum et 3 types de caractères parmi minuscules, majuscules, chiffres et symboles.
 
-**Comptes de test**, un par rôle, `test.<rôle>@dynsi.local` :
+**Comptes de test**, un par rôle, `test.<rôle>@dynmapsi.local` :
 
 ```bash
-docker compose exec backend node src/cli.js comptes-test          # affiche les 6 mots de passe
+docker compose exec backend node src/cli.js comptes-test          # affiche les 7 mots de passe
 docker compose exec backend node src/cli.js desactiver-tests      # après les tests
 ```
 
@@ -395,12 +395,54 @@ docker compose exec backend node src/cli.js desactiver-tests      # après les t
 |---|---|
 | Super administrateur | Tout, dont gérer les comptes administrateurs |
 | Administrateur | Tout, dont créer et réinitialiser les comptes non administrateurs |
-| Contributeur (DSI) | Modifier tout le référentiel, valider les déclarations |
+| Contributeur (DSI) | Modifier tout le référentiel, valider les déclarations, relire les modifications des déclarants, lancer la veille du marché |
+| Équipe infrastructure | Serveurs, capacité, sites, parc matériel, PRA, profils de poste et arrivées ; dessiner |
 | Contributeur métier | Processus, acteurs, données et leurs liens ; dessiner |
-| Déclarant | Déclarer les solutions de son service |
+| Déclarant | Ne voit que le référentiel des solutions (toutes les directions, filtre par direction) ; ajoute des fiches et modifie les fiches existantes : chaque modification s'applique, passe au journal et est relue par la DSI |
 | Lecteur | Consulter |
 
 Chaque création de compte, réinitialisation, changement de mot de passe, erreur et verrouillage est inscrit au journal d'audit.
+
+## Passage à DynMapSI (mise à jour du 2 décembre 2026)
+
+La mise à jour s'applique comme les autres (`./scripts/update.sh`). La base est convertie toute seule au démarrage (migration `004_dynmapsi.sql`) :
+
+- **Types de solution :** les anciens types sont renommés en mots du métier, et une fiche peut maintenant en avoir plusieurs.
+- **Criticité :** si elle était vide, elle est déduite de l'ancien « niveau de dépendance ».
+- **Solutions de rechange :**
+  - « Alternatives connues » devient une solution de rechange au statut « Analysée » ;
+  - les statuts deviennent Analysée, Envisagée, À prioriser, En cours de déploiement, Déployée ;
+  - les solutions « Écartées » disparaissent.
+- **Reprise possible :** si elle était vide, elle passe à « À trancher ».
+- **Schémas du Studio :** les schémas existants restent visibles de tous. Les nouveaux sont des brouillons personnels jusqu'à leur publication.
+
+Trois réglages sont à ajouter dans `.env`. Après les avoir ajoutés, lancez `./scripts/update.sh`.
+
+```bash
+cd /opt/dynsi
+nano .env
+#   DEFAULT_ROLE=declarant                 # toute personne connectée sans groupe devient déclarant
+#   PUBLIC_URL=https://dynmapsi.dyneff.fr  # quand le nom DNS existera (sinon garder l'adresse actuelle)
+#   PROBE_TOKEN=<openssl rand -hex 32>     # seulement si vous installez les sondes (scripts/sonde/README.md)
+./scripts/update.sh
+```
+
+Les autres réglages sont facultatifs :
+
+- **Veille du marché :** `AI_URL`, `AI_KEY` et `AI_MODEL` désignent un service compatible OpenAI, par exemple le futur serveur IA interne. Sans eux, le bouton « Veille du marché » prépare la demande à copier.
+- **Rôle « Équipe infrastructure » :** il est donné par le groupe AD `GG_DynMapSI_Infra` (`LDAP_GROUP_INFRA`) ou le rôle Entra `DynMapSI.Infra`. On peut aussi l'attribuer à la main dans *Paramètres → Utilisateurs & droits*.
+
+Ce qui est renommé pour les utilisateurs :
+
+- l'écran et les documents ;
+- les rôles Entra `DynMapSI.*` et les groupes AD `GG_DynMapSI_*` ;
+- l'adresse `dynmapsi.dyneff.fr`.
+
+Ce qui ne change pas sur le serveur :
+
+- le dossier `/opt/dynsi` ;
+- le projet Docker et le volume de données ;
+- la base de données.
 
 ## Mettre à jour
 
@@ -439,15 +481,15 @@ Les évolutions de la base s'appliquent toutes seules au démarrage.
 | On revient sans cesse à l'écran de connexion | `PUBLIC_URL` en `https://` mais accès en `http://`, ou `TRUST_PROXY` faux | Accéder par l'adresse https ; `TRUST_PROXY=2` derrière Caddy, `1` sans Caddy |
 | Entra : `AADSTS50011` (redirect URI mismatch) | L'URI de redirection de l'inscription ne correspond pas | Mettre exactement `PUBLIC_URL/auth/entra/callback` |
 | Entra : `AADSTS7000215` (secret invalide) | Secret copié par son ID, ou expiré | Copier la **Valeur** d'un nouveau secret dans `ENTRA_CLIENT_SECRET` |
-| Entra : « accès refusé » après connexion | Aucun rôle d'application affecté | Affecter un rôle `DynSI.*` dans *Applications d'entreprise* (ou `DEFAULT_ROLE=reader`) |
+| Entra : « accès refusé » après connexion | Aucun rôle d'application affecté | Affecter un rôle `DynMapSI.*` dans *Applications d'entreprise* (ou `DEFAULT_ROLE=reader`) |
 | AD : « Annuaire AD injoignable » | Nom DNS, port 636 ou certificat | `docker compose exec backend getent hosts dc01.dyneff.local` ; test `openssl s_client` de l'étape 5A ; `certs/ca-interne.pem` présent |
 | AD : identifiants refusés alors qu'ils sont bons | Compte de service ou `LDAP_BASE_DN` incorrects | Vérifier `LDAP_BIND_DN` / `LDAP_BIND_PASSWORD` ; voir `docker compose logs backend` |
-| AD : connexion OK mais « aucun droit » | L'utilisateur n'est dans aucun groupe `GG_DynSI_*` | L'ajouter au groupe (DN exact dans `.env`) |
+| AD : connexion OK mais « aucun droit » | L'utilisateur n'est dans aucun groupe `GG_DynMapSI_*` | L'ajouter au groupe (DN exact dans `.env`) |
 | `install.sh` s'arrête sur « Aucune méthode de connexion » | `LOCAL_AUTH=false` et blocs AD et Entra incomplets | Remettre `LOCAL_AUTH=true` ou compléter l'AD ou Entra |
 | « Compte verrouillé après plusieurs erreurs » | 5 mots de passe faux | Attendre 15 min, ou *Nouveau mot de passe* dans Paramètres |
 | Construction bloquée sur `npm ci` ou téléchargement d'image | Accès Internet ou proxy | Voir l'encadré proxy de l'étape 2.2 |
 | Caddy : erreur de certificat Let's Encrypt | Serveur non joignable depuis Internet | Utiliser le cas B (certificat interne) ou C |
-| Caddy : `502 Bad Gateway` | DynSI arrêté ou pas encore prêt | `./scripts/status.sh` |
+| Caddy : `502 Bad Gateway` | DynMapSI arrêté ou pas encore prêt | `./scripts/status.sh` |
 | Le port 8083 est déjà pris | Autre application | Changer `HTTP_PORT` dans `.env` **et** dans le `Caddyfile` |
 
 ## Sécurité, en bref

@@ -24,9 +24,11 @@ export const config = {
   seedStarter: bool(env.SEED_STARTER, true),
   seedDemo: bool(env.SEED_DEMO),
   firstUserAdmin: bool(env.FIRST_USER_ADMIN, true),
-  // Comptes locaux (e-mail + mot de passe), gérés par les administrateurs dans DynSI
+  // Comptes locaux (e-mail + mot de passe), gérés par les administrateurs dans DynMapSI
   localAuth: bool(env.LOCAL_AUTH, true),
-  defaultRole: env.DEFAULT_ROLE || "", // '' = accès refusé sans groupe ; 'reader' = lecteur par défaut
+  // Rôle des personnes connectées sans groupe DynMapSI : 'declarant' pendant la collecte,
+  // '' = accès refusé, 'reader' = lecteur
+  defaultRole: ["declarant", "reader"].includes(env.DEFAULT_ROLE) ? env.DEFAULT_ROLE : "",
   db: {
     host: env.POSTGRES_HOST || "db",
     port: Number(env.POSTGRES_PORT || 5432),
@@ -43,12 +45,13 @@ export const config = {
     redirectUri: `${publicUrl}/auth/entra/callback`,
     // Rôles d'application (recommandé) ou ID d'objet de groupes, séparés par « ; »
     roles: {
-      superadmin: list(env.ENTRA_SUPERADMIN || "DynSI.SuperAdmin"),
-      admin: list(env.ENTRA_ADMIN || "DynSI.Admin"),
-      editor: list(env.ENTRA_EDITOR || "DynSI.Editor"),
-      business: list(env.ENTRA_BUSINESS || "DynSI.Business"),
-      declarant: list(env.ENTRA_DECLARANT || "DynSI.Declarant"),
-      reader: list(env.ENTRA_READER || "DynSI.Reader"),
+      superadmin: list(env.ENTRA_SUPERADMIN || "DynMapSI.SuperAdmin"),
+      admin: list(env.ENTRA_ADMIN || "DynMapSI.Admin"),
+      editor: list(env.ENTRA_EDITOR || "DynMapSI.Editor"),
+      infra: list(env.ENTRA_INFRA || "DynMapSI.Infra"),
+      business: list(env.ENTRA_BUSINESS || "DynMapSI.Business"),
+      declarant: list(env.ENTRA_DECLARANT || "DynMapSI.Declarant"),
+      reader: list(env.ENTRA_READER || "DynMapSI.Reader"),
     },
   },
   ldap: {
@@ -65,6 +68,7 @@ export const config = {
       superadmin: list(env.LDAP_GROUP_SUPERADMIN),
       admin: list(env.LDAP_GROUP_ADMIN),
       editor: list(env.LDAP_GROUP_EDITOR),
+      infra: list(env.LDAP_GROUP_INFRA),
       business: list(env.LDAP_GROUP_BUSINESS),
       declarant: list(env.LDAP_GROUP_DECLARANT),
       reader: list(env.LDAP_GROUP_READER),
@@ -77,7 +81,11 @@ export const config = {
     darktrace: { url: env.DARKTRACE_URL, publicToken: env.DARKTRACE_PUBLIC_TOKEN, privateToken: env.DARKTRACE_PRIVATE_TOKEN, tlsVerify: bool(env.DARKTRACE_TLS_VERIFY, true) },
     n8n: { url: env.N8N_URL, apiKey: env.N8N_API_KEY },
     adComputers: bool(env.AD_COMPUTERS_DISCOVERY),
+    /** Jeton des sondes installées sur les serveurs (au moins 32 caractères ; vide = sondes refusées) */
+    probeToken: env.PROBE_TOKEN && env.PROBE_TOKEN.length >= 32 ? env.PROBE_TOKEN : "",
   },
+  // Veille du marché : un service compatible OpenAI (serveur IA interne de préférence). Vide = recherche manuelle.
+  ai: { url: (env.AI_URL || "").replace(/\/$/, ""), key: env.AI_KEY || "", model: env.AI_MODEL || "" },
 };
 
 export function checkConfig() {

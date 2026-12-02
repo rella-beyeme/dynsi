@@ -4,6 +4,7 @@ import { buildSeed } from "./seed";
 import { buildStarter } from "./starter";
 import { TYPES } from "./schema";
 import { DEMO, api, ApiError, type Me } from "../api";
+import { migrateDB } from "./migrate";
 
 // =====================================================================
 // État applicatif.
@@ -14,10 +15,11 @@ import { DEMO, api, ApiError, type Me } from "../api";
 // - Mode démonstration (VITE_DEMO=true) : stockage navigateur.
 // =====================================================================
 
-const KEY = "dynsi.db.v4";
+const KEY = "dynmapsi.db.v5";
+const OLD_KEY = "dynsi.db.v4";
 
 function emptyDB(): DB {
-  return { version: 4, entities: {}, relations: [], frameworks: [], requirements: [], assessments: [], discoverySources: [], discovery: [], vendorAnswers: {}, diagrams: [], views: [], audit: [], customFields: {}, currentUser: "" };
+  return { version: 5, entities: {}, relations: [], frameworks: [], requirements: [], assessments: [], discoverySources: [], discovery: [], vendorAnswers: {}, diagrams: [], views: [], audit: [], customFields: {}, currentUser: "" };
 }
 
 function loadLocal(): DB {
@@ -25,12 +27,18 @@ function loadLocal(): DB {
     const raw = localStorage.getItem(KEY);
     if (raw) {
       const db = JSON.parse(raw) as DB;
-      if (db.version === 4) return db;
+      if (db.version === 5) return db;
+    }
+    // Données saisies dans l'ancienne démo DynSI : reprises au nouveau format
+    const old = localStorage.getItem(OLD_KEY);
+    if (old) {
+      const db = JSON.parse(old) as DB;
+      if (db.version === 4) return migrateDB(db);
     }
   } catch {
     /* stockage indisponible */
   }
-  return buildStarter();
+  return migrateDB(buildStarter());
 }
 
 let saveTimer: any;
@@ -57,7 +65,13 @@ interface Store {
   bootstrap(): Promise<void>;
   canWrite(type?: EntityType | "diagram" | "admin" | "validate"): boolean;
   canEdit(e?: Entity): boolean;
-  role(): "superadmin" | "admin" | "editor" | "business" | "declarant" | "reader";
+  role(): "superadmin" | "admin" | "editor" | "infra" | "business" | "declarant" | "reader";
+  /** DSI : contributeur, administrateur (pas les rôles métier ni l'équipe infra) */
+  isDsi(): boolean;
+  reviewEntity(id: string, action: "done" | "question", text?: string): void;
+  answerQuestion(id: string, text: string): void;
+  watchMarket(id: string): Promise<{ ok: boolean; prompt?: string; error?: string }>;
+  publishDiagram(id: string): void;
   username(): string;
   validateEntity(id: string): void;
   notify(msg: string, kind?: "ok" | "warn" | "err"): void;
@@ -117,7 +131,7 @@ export const useStore = create<Store>((set, get) => {
       return (DEMO ? get().db.demoRole || "admin" : get().me?.role || "reader") as any;
     },
     username() {
-      return DEMO ? (get().db.demoRole === "declarant" ? "demo.declarant" : "demo." + (get().db.demoRole || "admin")) : get().me?.username || "";
+      return DEMO ? "demo." + (get().db.demoRole || "admin") : get().me?.username || "";
     },
     canWrite(type) {
       const role = get().role();
@@ -125,6 +139,7 @@ export const useStore = create<Store>((set, get) => {
       if (type === "admin") return false;
       if (role === "editor") return true;
       if (type === "validate") return false;
+      if (role === "infra") return !type || type === "diagram" || INFRA_TYPES.includes(type);
       if (role === "business") return !type || type === "diagram" || ["process", "actor", "data"].includes(type);
       if (role === "declarant") return !type || type === "application";
       return false;
@@ -133,9 +148,57 @@ export const useStore = create<Store>((set, get) => {
       if (!e) return false;
       const role = get().role();
       if (role === "admin" || role === "superadmin" || role === "editor") return true;
+      if (role === "infra") return INFRA_TYPES.includes(e.type);
       if (role === "business") return ["process", "actor", "data"].includes(e.type);
-      if (role === "declarant") return e.type === "application" && e.f.validation === "À valider" && e.f.declaredBy === get().username();
+      // Le déclarant modifie toutes les fiches Solution ; la DSI relit ses modifications
+      if (role === "declarant") return e.type === "application";
       return false;
+    },
+    isDsi() {
+      return ["superadmin", "admin", "editor"].includes(get().role());
+    },
+    reviewEntity(id, action, text) {
+      commit((d) => {
+        const e = d.entities[id];
+        if (!e) return;
+        if (action === "done") {
+          const f = { ...e.f };
+          for (const k of REVIEW_KEYS) delete f[k];
+          e.f = f;
+        } else e.f = { ...e.f, review: "Question", dsiQuestion: text, dsiQuestionBy: d.currentUser, dsiQuestionAt: now(), dsiAnswer: undefined, dsiAnswerAt: undefined };
+        audit(d, { action: action === "done" ? "validation" : "modification", target: e.name, targetType: e.type, targetId: id, detail: action === "done" ? "Modification du déclarant relue par la DSI" : `Question de la DSI : ${text}` });
+      });
+      remote(() => api.post(`/api/entities/${encodeURIComponent(id)}/review`, { action, text }));
+    },
+    answerQuestion(id, text) {
+      commit((d) => {
+        const e = d.entities[id];
+        if (!e) return;
+        e.f = { ...e.f, review: "À revoir", dsiAnswer: text, dsiAnswerAt: now() };
+        audit(d, { action: "modification", target: e.name, targetType: e.type, targetId: id, detail: `Réponse à la DSI : ${text}` });
+      });
+      remote(() => api.post(`/api/entities/${encodeURIComponent(id)}/answer`, { text }));
+    },
+    async watchMarket(id) {
+      if (DEMO) return { ok: false, error: "Démonstration : pas de serveur IA.", prompt: undefined };
+      try {
+        const e = await api.post(`/api/entities/${encodeURIComponent(id)}/watch`);
+        commit((d) => {
+          d.entities[id] = e;
+        });
+        return { ok: true };
+      } catch (err: any) {
+        return { ok: false, error: err.message, prompt: err.data?.prompt };
+      }
+    },
+    publishDiagram(id) {
+      commit((d) => {
+        const dg = d.diagrams.find((x) => x.id === id);
+        if (!dg) return;
+        dg.published = true;
+        audit(d, { action: "modification", target: dg.name, targetType: "schéma", targetId: id, detail: "Schéma publié : visible de tous" });
+      });
+      remote(() => api.post(`/api/diagrams/${encodeURIComponent(id)}/publish`));
     },
     validateEntity(id) {
       commit((d) => {
@@ -161,6 +224,10 @@ export const useStore = create<Store>((set, get) => {
           const changed = Object.keys(input.f || {}).filter((k) => JSON.stringify(existing.f[k]) !== JSON.stringify(input.f![k]));
           if (input.name !== existing.name) changed.unshift("nom");
           result = { ...existing, ...input, f: { ...existing.f, ...(input.f || {}) }, updatedAt: now() };
+          // Démonstration : même règle que le serveur pour un déclarant qui modifie une fiche existante
+          const me = get().username();
+          if (DEMO && result.type === "application" && get().role() === "declarant" && !(existing.f.validation === "À valider" && existing.f.declaredBy === me) && changed.length)
+            result.f = { ...result.f, review: existing.f.review === "Question" ? "Question" : "À revoir", reviewBy: me, reviewByName: db.currentUser, reviewAt: now(), reviewFields: [...new Set([...(existing.f.reviewFields || []), ...changed])] };
           db.entities[existing.id] = result;
           if (!opts?.silent) audit(db, { action: "modification", target: result.name, targetType: result.type, targetId: result.id, detail: changed.length ? `Champs : ${changed.join(", ")}` : undefined });
         } else {
@@ -168,7 +235,7 @@ export const useStore = create<Store>((set, get) => {
             const declarant = get().role() === "declarant";
             input = { ...input, f: { ...(input.f || {}), validation: declarant ? "À valider" : input.f?.validation || "Validée", ...(declarant ? { declaredBy: get().username(), declaredByName: db.currentUser } : {}) } };
           }
-          const prefix = { application: "app", process: "pro", infra: "inf", data: "dat", flow: "flx", actor: "act", site: "site", vendor: "ven", risk: "rsk" }[input.type];
+          const prefix = { application: "app", process: "pro", infra: "inf", data: "dat", flow: "flx", actor: "act", site: "site", vendor: "ven", risk: "rsk", device: "dev", profile: "prf", arrival: "arr" }[input.type];
           result = { id: input.id || uid(prefix), source: "manuel", ...input, f: input.f || {}, createdAt: now(), updatedAt: now() } as Entity;
           db.entities[result.id] = result;
           if (!opts?.silent) audit(db, { action: "création", target: result.name, targetType: result.type, targetId: result.id, detail: result.source !== "manuel" ? `Origine : ${result.source}` : undefined });
@@ -279,6 +346,8 @@ export const useStore = create<Store>((set, get) => {
         const i = d.diagrams.findIndex((x) => x.id === dg.id);
         if (i >= 0) d.diagrams[i] = dg;
         else {
+          // Un nouveau schéma est un brouillon personnel jusqu'à sa publication
+          if (dg.published === undefined) Object.assign(dg, { published: false, owner: get().username() });
           d.diagrams.unshift(dg);
           audit(d, { action: "création", target: dg.name, targetType: "schéma", targetId: dg.id });
         }
@@ -329,23 +398,27 @@ export const useStore = create<Store>((set, get) => {
       remote(() => api.put(`/api/custom-fields/${type}`, { fields }));
     },
     setUser(name) {
-      const roles: Record<string, DB["demoRole"]> = { "Rémi (Méthodes & Process)": "admin", "Raphaël (Infrastructure)": "editor", "Contributeur Qualité": "business", "Référent GazElec (déclarant)": "declarant", Lecteur: "reader" };
+      const roles: Record<string, DB["demoRole"]> = { "Rémi (Méthodes & Process)": "admin", "Raphaël (DSI)": "editor", "Lionel (Infrastructure)": "infra", "Contributeur Qualité": "business", "Référent GazElec (déclarant)": "declarant", Lecteur: "reader" };
       commit((d) => {
         d.currentUser = name;
         d.demoRole = roles[name] || "reader";
       });
     },
     reset(kind = "starter") {
-      const db = kind === "example" ? buildSeed() : buildStarter();
+      const db = migrateDB(kind === "example" ? buildSeed() : buildStarter());
       set({ db });
       persistLocal(db);
     },
     importDB(db) {
+      if (db.version !== 5) db = migrateDB(db);
       set({ db });
       persistLocal(db);
     },
   };
 });
+
+const INFRA_TYPES: string[] = ["infra", "site", "device", "profile", "arrival"];
+const REVIEW_KEYS = ["review", "reviewBy", "reviewByName", "reviewAt", "reviewFields", "dsiQuestion", "dsiQuestionBy", "dsiQuestionAt", "dsiAnswer", "dsiAnswerAt"];
 
 export const byType = (db: DB, t: EntityType) => Object.values(db.entities).filter((e) => e.type === t).sort((a, b) => a.name.localeCompare(b.name, "fr"));
 export const ent = (db: DB, id?: string) => (id ? db.entities[id] : undefined);

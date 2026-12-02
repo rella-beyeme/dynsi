@@ -1,8 +1,10 @@
 import { q } from "./db.js";
 import { config } from "./config.js";
 
-export const ROLES = { superadmin: 5, admin: 4, editor: 3, business: 2, declarant: 1, reader: 1 };
-export const ROLE_NAMES = ["superadmin", "admin", "editor", "business", "declarant", "reader"];
+export const ROLES = { superadmin: 5, admin: 4, editor: 3, infra: 2, business: 2, declarant: 1, reader: 1 };
+export const ROLE_NAMES = ["superadmin", "admin", "editor", "infra", "business", "declarant", "reader"];
+/** L'équipe infrastructure (Lionel) gère les serveurs, les sites, le parc et les arrivées. */
+export const INFRA_TYPES = ["infra", "site", "device", "profile", "arrival"];
 /** Le rôle « Contributeur métier » n'écrit que dans la couche métier (cf. échange prestataire). */
 export const BUSINESS_TYPES = ["process", "actor", "data"];
 export const BUSINESS_RELATIONS = ["supports", "responsible", "uses_data"];
@@ -31,11 +33,12 @@ export const requireRole = (min) => (req, res, next) =>
 
 export function canWriteType(user, type) {
   if (ROLES[user.role] >= ROLES.editor) return true;
-  if (user.role === "declarant") return type === "application"; // limité à ses propres déclarations en attente (contrôlé dans la route)
+  if (user.role === "declarant") return type === "application"; // créer et modifier les fiches Solution (suppression : ses déclarations en attente)
+  if (user.role === "infra") return INFRA_TYPES.includes(type);
   return user.role === "business" && BUSINESS_TYPES.includes(type);
 }
 
-/** Le déclarant ne touche qu'à ses propres solutions encore « À valider ». */
+/** Déclarations encore « À valider » faites par cet utilisateur (il peut les retirer). */
 export const ownPending = (user, row) => !!row && row.type === "application" && row.fields?.validation === "À valider" && row.fields?.declaredBy === user.username;
 /** Relations qu'un déclarant peut poser depuis sa solution */
 export const DECLARANT_RELATIONS = ["supports", "hosted_on", "depends_on", "uses_data", "provided_by"];
@@ -43,7 +46,7 @@ export const DECLARANT_RELATIONS = ["supports", "hosted_on", "depends_on", "uses
 /** Anti-CSRF : en-tête dédié + contrôle d'origine sur toute requête d'écriture. */
 export function csrf(req, res, next) {
   if (["GET", "HEAD", "OPTIONS"].includes(req.method)) return next();
-  if (req.get("X-Requested-With") !== "DynSI") return res.status(403).json({ error: "Requête refusée (CSRF)" });
+  if (!["DynMapSI", "DynSI"].includes(req.get("X-Requested-With"))) return res.status(403).json({ error: "Requête refusée (CSRF)" });
   const origin = req.get("Origin");
   if (origin && origin !== config.publicUrl && !(config.devLogin && /^http:\/\/localhost(:\d+)?$/.test(origin)))
     return res.status(403).json({ error: "Origine refusée : l'adresse ouverte dans le navigateur ne correspond pas à PUBLIC_URL" });

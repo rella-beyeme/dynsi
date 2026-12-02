@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =====================================================================
-# DynSI — mise à jour : sauvegarde, récupération du code, reconstruction
+# DynMapSI — mise à jour : sauvegarde, récupération du code, reconstruction
 #   ./scripts/update.sh
 # =====================================================================
 source "$(dirname "$0")/_lib.sh"

@@ -45,7 +45,7 @@ adminRouter.post("/users/local", wrap(async (req, res) => {
 adminRouter.post("/users/:id/reset-password", wrap(async (req, res) => {
   const id = Number(req.params.id);
   const u = (await q("SELECT * FROM app_user WHERE id=$1", [id])).rows[0];
-  if (!u || u.auth_source !== "local") return res.status(400).json({ error: "Seuls les comptes locaux ont un mot de passe DynSI" });
+  if (!u || u.auth_source !== "local") return res.status(400).json({ error: "Seuls les comptes locaux ont un mot de passe DynMapSI" });
   if (!canManage(req.session.user, u.role, u.role)) return res.status(403).json({ error: "Seul un super administrateur peut réinitialiser un compte administrateur" });
   const temp = generatePassword();
   await q("UPDATE app_user SET password_hash=$2, must_change_password=true, failed_logins=0, locked_until=NULL WHERE id=$1", [id, await hashPassword(temp)]);
@@ -108,7 +108,7 @@ adminRouter.post("/import", wrap(async (req, res) => {
   const b = req.body || {};
   const ents = Object.values(b.entities || {});
   const rels = Array.isArray(b.relations) ? b.relations : [];
-  if (!ents.length || ents.length > 20000 || rels.length > 50000) return res.status(400).json({ error: "Ce fichier n'est pas un export DynSI valide" });
+  if (!ents.length || ents.length > 20000 || rels.length > 50000) return res.status(400).json({ error: "Ce fichier n'est pas un export DynMapSI valide" });
   const who = req.session.user.display_name || req.session.user.username;
   const stats = { created: 0, updated: 0, skipped: 0, relations: 0, errors: [] };
   await tx(async (c) => {

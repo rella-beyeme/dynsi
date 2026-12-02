@@ -7,14 +7,14 @@ import { config } from "../config.js";
  */
 export async function upsertUser(p) {
   const existing = (await q("SELECT * FROM app_user WHERE auth_source=$1 AND username=$2", [p.source, p.username])).rows[0];
-  if (existing && !existing.active) return { error: "Compte désactivé dans DynSI. Contactez la DSI." };
+  if (existing && !existing.active) return { error: "Compte désactivé dans DynMapSI. Contactez la DSI." };
 
   let role = existing?.role_locked ? existing.role : p.role || config.defaultRole || null;
   if (!existing?.role_locked && config.firstUserAdmin) {
     const admins = Number((await q("SELECT count(*) FROM app_user WHERE role IN ('admin','superadmin') AND active")).rows[0].count);
     if (admins === 0) role = "admin";
   }
-  if (!role) return { error: "Vous n'appartenez à aucun groupe autorisé pour DynSI. Demandez l'accès à la DSI." };
+  if (!role) return { error: "Vous n'appartenez à aucun groupe autorisé pour DynMapSI. Demandez l'accès à la DSI." };
 
   const r = await q(
     `INSERT INTO app_user (username, auth_source, external_id, display_name, email, role, last_login_at)

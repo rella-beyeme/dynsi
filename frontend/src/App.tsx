@@ -17,11 +17,16 @@ import Journal from "./pages/Journal";
 import Settings from "./pages/Settings";
 import Costs from "./pages/Costs";
 import Usage from "./pages/Usage";
+import Capacity from "./pages/Capacity";
+import Fleet from "./pages/Fleet";
+import Arrivals from "./pages/Arrivals";
 import { ChangePasswordForm } from "./pages/Login";
 
 const Studio = lazy(() => import("./pages/Studio"));
 
-const NAV: { id: Page; label: string; icon: string; section?: string }[] = [
+type Role = ReturnType<ReturnType<typeof useStore.getState>["role"]>;
+const DSI: Role[] = ["superadmin", "admin", "editor"];
+const NAV: { id: Page; label: string; icon: string; section?: string; roles?: Role[] }[] = [
   { id: "accueil", label: "Tableau de bord", icon: "LayoutDashboard" },
   { id: "referentiel", label: "Référentiel SI", icon: "Library", section: "Cartographier" },
   { id: "usages", label: "Qui utilise quoi ?", icon: "Grid3x3" },
@@ -32,14 +37,21 @@ const NAV: { id: Page; label: string; icon: string; section?: string }[] = [
   { id: "conformite", label: "Conformité NIS 2", icon: "ShieldCheck" },
   { id: "risques", label: "Risques", icon: "ShieldAlert" },
   { id: "fournisseurs", label: "Fournisseurs", icon: "Handshake" },
+  { id: "capacite", label: "Capacité des serveurs", icon: "Server", section: "Infrastructure", roles: [...DSI, "infra"] },
+  { id: "parc", label: "Parc & PRA", icon: "Laptop", roles: [...DSI, "infra"] },
+  { id: "arrivees", label: "Arrivées", icon: "UserPlus", roles: [...DSI, "infra"] },
   { id: "journal", label: "Journal d'audit", icon: "History", section: "Administrer" },
   { id: "parametres", label: "Paramètres", icon: "Settings" },
 ];
+/** Le déclarant ne voit que le référentiel : on récupère la donnée, la visualisation est l'affaire de la DSI. */
+export const navFor = (role: Role) => (role === "declarant" ? NAV.filter((n) => n.id === "referentiel").map((n) => ({ ...n, section: undefined })) : NAV.filter((n) => !n.roles || n.roles.includes(role)));
 
 export default function App() {
   const route = useRoute();
   const db = useStore((s) => s.db);
   const canWrite = useStore((s) => s.canWrite);
+  const role = useStore((s) => s.role)();
+  const nav = navFor(role);
   const [openId, setOpenId] = useState<string>();
   const [creating, setCreating] = useState<{ type: EntityType; f?: Record<string, any>; name?: string } | null>(null);
   const [palette, setPalette] = useState(false);
@@ -62,10 +74,15 @@ export default function App() {
 
   const pending = db.discovery.filter((d) => d.status === "À qualifier").length;
   const toValidate = Object.values(db.entities).filter((e) => e.type === "application" && e.f.validation === "À valider").length;
-  const isStudio = route.page === "studio";
+  const toReview = Object.values(db.entities).filter((e) => e.type === "application" && e.f.review).length;
+  const me = useStore((s) => s.username)();
+  const myQuestions = Object.values(db.entities).filter((e) => e.type === "application" && e.f.review === "Question" && e.f.reviewBy === me).length;
 
   let page: React.ReactNode;
-  switch (route.page) {
+  // Une page hors du menu du rôle renvoie vers la première page autorisée
+  const pageId: Page = nav.some((n) => n.id === route.page) ? route.page : nav[0].id;
+  const isStudio = pageId === "studio";
+  switch (pageId) {
     case "referentiel":
       page = <Referential params={route.params} />;
       break;
@@ -97,6 +114,15 @@ export default function App() {
     case "decouverte":
       page = <Discovery />;
       break;
+    case "capacite":
+      page = <Capacity />;
+      break;
+    case "parc":
+      page = <Fleet />;
+      break;
+    case "arrivees":
+      page = <Arrivals />;
+      break;
     case "journal":
       page = <Journal />;
       break;
@@ -110,24 +136,25 @@ export default function App() {
   return (
     <div className="app">
       <aside className="sidebar">
-        <div className="brand" onClick={() => go("accueil")}>
+        <div className="brand" onClick={() => go(nav[0].id)}>
           <img src={DEMO ? "./logo.png" : "/logo.png"} alt="Dyneff" className="brand-logo" />
           <div>
             <div className="brand-n">
-              Dyn<b>SI</b>
+              Dyn<b>MapSI</b>
             </div>
             <div className="brand-s">Cartographie du SI</div>
           </div>
         </div>
         <nav>
-          {NAV.map((n) => (
+          {nav.map((n) => (
             <React.Fragment key={n.id}>
               {n.section && <div className="nav-sec">{n.section}</div>}
-              <button className={`nav-i ${route.page === n.id ? "on" : ""}`} onClick={() => go(n.id)}>
+              <button className={`nav-i ${pageId === n.id ? "on" : ""}`} onClick={() => go(n.id)}>
                 <Icon name={n.icon} size={17} />
                 <span>{n.label}</span>
                 {n.id === "decouverte" && pending > 0 && <span className="nav-badge">{pending}</span>}
-                {n.id === "accueil" && toValidate > 0 && canWrite("validate") && <span className="nav-badge" title="Déclarations à valider">{toValidate}</span>}
+                {n.id === "accueil" && toValidate + toReview > 0 && canWrite("validate") && <span className="nav-badge" title="Déclarations à valider et modifications à relire">{toValidate + toReview}</span>}
+                {n.id === "referentiel" && role === "declarant" && myQuestions > 0 && <span className="nav-badge" title="Questions de la DSI">{myQuestions}</span>}
               </button>
             </React.Fragment>
           ))}
@@ -173,7 +200,7 @@ function NewMenu({ onPick }: { onPick: (t: EntityType) => void }) {
       </button>
       {open && (
         <div className="menu" onMouseLeave={() => setOpen(false)}>
-          {(["application", "process", "infra", "data", "flow", "actor", "site", "vendor", "risk"] as EntityType[]).filter((t) => canWrite(t)).map((t) => (
+          {(["application", "process", "infra", "data", "flow", "actor", "site", "vendor", "risk", "device", "profile", "arrival"] as EntityType[]).filter((t) => canWrite(t)).map((t) => (
             <button key={t} onClick={() => (onPick(t), setOpen(false))}>
               <Icon name={TYPES[t].icon} size={15} style={{ color: TYPES[t].color }} />
               {TYPES[t].label}
@@ -195,7 +222,7 @@ function Palette({ onClose, onOpen }: { onClose: () => void; onOpen: (id: string
       .filter((e) => !n || e.name.toLowerCase().includes(n) || (e.code || "").toLowerCase().includes(n) || (e.f.hostname || "").toLowerCase().includes(n) || (e.f.ip || "").includes(n))
       .slice(0, 12)
       .map((e) => ({ id: e.id, label: e.name, sub: TYPES[e.type].label, icon: TYPES[e.type].icon, color: TYPES[e.type].color, run: () => onOpen(e.id) }));
-    const pages = NAV.filter((p) => !n || p.label.toLowerCase().includes(n)).map((p) => ({ id: p.id, label: p.label, sub: "Aller à", icon: p.icon, color: "#64748b", run: () => (go(p.id), onClose()) }));
+    const pages = navFor(useStore.getState().role()).filter((p) => !n || p.label.toLowerCase().includes(n)).map((p) => ({ id: p.id, label: p.label, sub: "Aller à", icon: p.icon, color: "#64748b", run: () => (go(p.id), onClose()) }));
     return [...ents, ...pages].slice(0, 16);
   }, [q, db.entities]);
   return (
@@ -232,7 +259,8 @@ function Palette({ onClose, onOpen }: { onClose: () => void; onOpen: (id: string
 
 const DEMO_USERS: [string, keyof typeof ROLE_LABEL][] = [
   ["Rémi (Méthodes & Process)", "admin"],
-  ["Raphaël (Infrastructure)", "editor"],
+  ["Raphaël (DSI)", "editor"],
+  ["Lionel (Infrastructure)", "infra"],
   ["Contributeur Qualité", "business"],
   ["Référent GazElec (déclarant)", "declarant"],
   ["Lecteur", "reader"],
@@ -255,7 +283,7 @@ function UserMenu() {
         <div className="avatar">{(me?.display_name || db.currentUser || "?").slice(0, 1)}</div>
         <span className="user-n">
           {me?.display_name || db.currentUser}
-          {me && <small>{ROLE_LABEL[me.role]} · {{ entra: "Microsoft", ad: "Active Directory", dev: "Démo", local: "Compte DynSI" }[me.auth_source]}</small>}
+          {me && <small>{ROLE_LABEL[me.role]} · {{ entra: "Microsoft", ad: "Active Directory", dev: "Démo", local: "Compte DynMapSI" }[me.auth_source]}</small>}
           {DEMO && <small>{ROLE_LABEL[db.demoRole || "admin"]} · démo</small>}
         </span>
       </button>

@@ -116,6 +116,30 @@ inf("inf-dwh", "Entrepôt de données SQL", { kind: "Base de données", os: "SQL
 inf("inf-backup", "Plateforme de sauvegarde", { kind: "Stockage / sauvegarde", os: "Appliance de sauvegarde", hostname: "bkp01.dc2.local", criticality: "Vitale" });
 inf("inf-legacy", "srv-legacy-07", { kind: "Machine virtuelle", os: "Windows Server 2012 R2", hostname: "srv-legacy-07.corp.local", ip: "10.10.9.7", eos: "2023-10-10", criticality: "Moyenne" });
 inf("inf-jauges", "Jauges connectées (IoT stations)", { kind: "Terminal / IoT", os: "Firmware éditeur", criticality: "Moyenne" });
+// Capacité (fictive) : deux serveurs physiques du cluster DC1 et les ressources des VM
+inf("inf-esx01", "esx01 – DC1", { kind: "Serveur physique", os: "VMware ESXi 8", hostname: "esx01.dc1.local", ip: "10.10.0.11", cpuCores: 32, cpuOvercommit: 4, ramGb: 512, storageGb: 8000, warrantyEnd: "2027-03-31", serial: "CZ2140XYZ", criticality: "Vitale" });
+inf("inf-esx02", "esx02 – DC1", { kind: "Serveur physique", os: "VMware ESXi 8", hostname: "esx02.dc1.local", ip: "10.10.0.12", cpuCores: 32, cpuOvercommit: 4, ramGb: 384, storageGb: 6000, warrantyEnd: "2026-12-31", serial: "CZ2140XZA", criticality: "Vitale" });
+Object.assign(entities["inf-x3-app"].f, { host: "inf-esx01", vcpu: 16, vramGb: 96, vdiskGb: 600 });
+Object.assign(entities["inf-pricing"].f, { host: "inf-esx01", vcpu: 8, vramGb: 32, vdiskGb: 200 });
+Object.assign(entities["inf-wms-app"].f, { host: "inf-esx02", vcpu: 12, vramGb: 64, vdiskGb: 400 });
+Object.assign(entities["inf-legacy"].f, { host: "inf-esx02", vcpu: 4, vramGb: 16, vdiskGb: 120 });
+Object.assign(entities["inf-web-dmz"].f, { vcpu: 4, vramGb: 8, vdiskGb: 80 });
+// Parc (fictif) : postes, PC cyber, téléphones ; besoins PRA par site
+Object.assign(entities["site-siege"].f, { praPcInternet: 6, praPcNetwork: 10, praPhone: 4 });
+Object.assign(entities["site-es"].f, { praPcInternet: 2, praPcNetwork: 3 });
+E("site-agence-montpellier", "site", "Agence de Montpellier", { kind: "Agence", city: "Montpellier", country: "France", praPcInternet: 1, praPcNetwork: 3, praLaptop: 1 });
+const dev = (id: string, name: string, f: Record<string, any>) => E(id, "device", name, f);
+dev("dev-lot-cyber-net-siege", "Lot PC cyber « réseau » – siège", { kind: "PC cyber « réseau »", status: "Réservé PRA", quantity: 8, site: "site-siege" });
+dev("dev-lot-cyber-int-siege", "Lot PC cyber « Internet » – siège", { kind: "PC cyber « Internet »", status: "Réservé PRA", quantity: 6, site: "site-siege" });
+dev("dev-lot-cyber-stock", "Lot PC cyber « réseau » en stock", { kind: "PC cyber « réseau »", status: "En stock", quantity: 5, site: "site-dc2" });
+dev("dev-lot-portables", "Lot PC portables neufs", { kind: "PC portable", status: "En stock", quantity: 12, site: "site-siege", model: "Dell Latitude 5450" });
+dev("dev-lot-tel", "Lot téléphones mobiles", { kind: "Téléphone mobile", status: "En stock", quantity: 7, site: "site-siege", model: "Samsung Galaxy A55" });
+dev("dev-pc-0142", "PC portable 0142", { kind: "PC portable", status: "Attribué", assignedTo: "Rémi", site: "site-siege", serial: "5CG3410142", warrantyEnd: "2028-02-28" });
+// Profils de poste et arrivées (fictifs)
+E("prf-commercial-terrain", "profile", "Commercial terrain", { devices: ["PC portable", "Téléphone mobile"], applications: ["app-crm", "app-m365", "app-ndf"], otherAccess: "Carte carburant\nVéhicule de service", silaeJobs: "Commercial terrain, Attaché commercial", handlerDevices: "Support informatique", handlerDevicesEmail: "support@dyneff.fr", handlerPhone: "Céline", handlerPhoneEmail: "celine@dyneff.fr", handlerAccounts: "Support informatique", handlerAccountsEmail: "support@dyneff.fr" });
+E("prf-comptable", "profile", "Comptable", { devices: ["PC portable"], applications: ["app-erp", "app-m365", "app-bi"], silaeJobs: "Comptable, Assistant comptable", handlerDevices: "Support informatique", handlerAccounts: "Support informatique" });
+E("arr-julie-martin", "arrival", "Julie Martin", { startDate: "2027-01-05", profile: "prf-commercial-terrain", job: "Commercial terrain", site: "site-agence-montpellier", team: teamId("Agence de Montpellier & Paris"), manager: "Responsable d'agence", origin: "Import Silae", status: "En cours", done: ["acc:compte"] });
+E("arr-hugo-garcia", "arrival", "Hugo Garcia", { startDate: "2027-01-12", profile: "prf-comptable", job: "Comptable", site: "site-siege", team: teamId("Comptabilité"), origin: "Saisie", status: "À préparer" });
 
 // ---------------- Données ----------------
 E("dat-client", "data", "Identité & coordonnées client", { category: "Personnelle", classification: "Confidentiel", personal: true, format: "Enregistrement", retention: "3 ans après dernier achat", treatment: "Gestion de la relation client" });

@@ -4,10 +4,10 @@ import "@xyflow/react/dist/style.css";
 import { uid, useStore } from "../model/store";
 import type { DB, Entity, EntityType, MapMode, SavedView } from "../model/types";
 import { CRIT_COLOR, TYPES } from "../model/schema";
-import { allEdges, buildView, computeImpact, viewToSkeleton, type GView } from "../model/graph";
+import { allEdges, buildView, computeImpact, computeUpstream, viewToSkeleton, type GView } from "../model/graph";
 import { Badge, Btn, EntityLink, EntityPicker, Icon } from "../ui/kit";
 import { go } from "../ui/nav";
-import { activeAlternatives, bestExit, euro, monthlyCost } from "../model/solution";
+import { activeAlternatives, bestExit, euro, monthlyCost, solTypeLabel } from "../model/solution";
 
 // =====================================================================
 // Cartographie : on part d'une question et d'un objet, jamais de tout le SI.
@@ -15,6 +15,7 @@ import { activeAlternatives, bestExit, euro, monthlyCost } from "../model/soluti
 
 const QUESTIONS: { id: MapMode; icon: string; q: string; ask: string; types: EntityType[]; title: string }[] = [
   { id: "impact", icon: "Zap", q: "Qu'est-ce qui s'arrête si un élément tombe en panne ?", ask: "Quel élément tombe en panne ou doit être arrêté ?", types: ["application", "infra", "site", "vendor"], title: "Si cet élément s'arrête" },
+  { id: "dependances", icon: "Layers", q: "De quoi un service dépend-il ?", ask: "Quelle direction, équipe, activité ou solution ?", types: ["actor", "process", "application"], title: "Ce dont il dépend" },
   { id: "ecosysteme", icon: "Orbit", q: "Avec quoi un élément est-il en relation ?", ask: "Quel élément voulez-vous situer ?", types: ["application", "infra", "process", "data", "vendor", "site"], title: "Relations directes" },
   { id: "flux", icon: "Route", q: "Par où passe une donnée ?", ask: "Quelle donnée voulez-vous suivre ?", types: ["data"], title: "Circulation d'une donnée" },
   { id: "urbanisation", icon: "Rows3", q: "Avec quels outils un processus métier fonctionne-t-il ?", ask: "Quel processus métier ?", types: ["process"], title: "Outillage d'un processus" },
@@ -26,12 +27,16 @@ const DEFAULT_LAYERS: Record<MapMode, EntityType[]> = {
   urbanisation: ["process", "application", "infra"],
   flux: ["application", "infra"],
   impact: ["process", "application", "infra"],
+  dependances: ["process", "application", "infra", "vendor"],
 };
+/** Rouge : touché ou utilisé directement. Orange : indirectement, par un autre outil. */
+const DIRECT = "#EF3125";
+const INDIRECT = "#d97706";
 
 function RefNode({ data }: NodeProps<Node<any>>) {
   const e = data.e;
   const m = TYPES[e.type as EntityType];
-  const sub = e.type === "process" ? e.f.level : e.type === "infra" ? e.f.kind : e.type === "application" ? e.f.solutionType || e.f.domain : e.type === "actor" ? e.f.kind : m.label;
+  const sub = e.type === "process" ? e.f.level : e.type === "infra" ? e.f.kind : e.type === "application" ? solTypeLabel(e.f) : e.type === "actor" ? e.f.kind : m.label;
   return (
     <div className={`rnode ${data.dim ? "dim" : ""} ${data.focus ? "focus" : ""}`} style={{ borderColor: m.color, background: "#fff" }}>
       <Handle type="target" position={data.vertical ? Position.Top : Position.Left} />
@@ -46,8 +51,8 @@ function RefNode({ data }: NodeProps<Node<any>>) {
       </div>
       {e.f.criticality && <span className="rnode-crit" title={`Criticité ${e.f.criticality}`} style={{ background: CRIT_COLOR[e.f.criticality] }} />}
       {data.level !== undefined && data.level > 0 && data.level < 99 && (
-        <span className="rnode-lvl" title={data.level === 1 ? "Touché directement" : `Touché en cascade (${data.level} étapes)`}>
-          {data.level === 1 ? "direct" : `+${data.level - 1}`}
+        <span className={`rnode-lvl ${data.level > 1 ? "ind" : ""}`} title={data.level === 1 ? (data.up ? "Dépendance directe" : "Touché directement") : data.up ? `Dépendance indirecte (${data.level - 1} intermédiaire${data.level > 2 ? "s" : ""})` : `Touché en cascade (${data.level} étapes)`}>
+          {data.level === 1 ? "direct" : data.up ? "indirect" : `+${data.level - 1}`}
         </span>
       )}
       {(e.f.eos && new Date(e.f.eos) < new Date()) || e.f.encrypted === false ? <span className="rnode-warn" title={e.f.encrypted === false ? "Flux non chiffré" : "Hors support éditeur"}>!</span> : null}
@@ -104,6 +109,25 @@ function readingSentence(db: DB, mode: MapMode, view: GView, focus?: string, dat
         Si « {e.name} » s'arrête, <b>{plural(procs.length, "activité métier", "activités métier")}</b> {procs.length > 1 ? "seraient arrêtées" : "serait arrêtée"}
         {urgent.length > 0 && <>, dont <b>{urgent.length}</b> à relancer en moins de 4 h</>}, et <b>{plural(sols.length, "solution")}</b> {sols.length > 1 ? "seraient touchées" : "serait touchée"}
         {cost > 0 && <> ({euro(cost)} par mois de solutions touchées)</>}. {services > 0 && <>{plural(services, "service")} à prévenir.</>}
+      </>
+    );
+  }
+  if (mode === "dependances" && e) {
+    // On compte ce que montre la carte (types affichés), pas tout le référentiel
+    const shown = view.nodes.filter((n) => n.id !== e.id && (n.level ?? 0) > 0);
+    const list = shown.map((n) => ({ x: n.e, v: { level: n.level! } }));
+    const direct = list.filter((d) => d.v.level === 1);
+    const indirect = list.filter((d) => d.v.level > 1);
+    if (!list.length) return <>Aucune dépendance connue pour « {e.name} ». Elles apparaissent quand les fiches indiquent qui utilise quoi, les flux et les hébergements.</>;
+    return (
+      <>
+        « {e.name} » {e.type === "actor" ? "utilise" : "dépend directement de"} <b style={{ color: DIRECT }}>{plural(direct.length, "élément")}</b>
+        {indirect.length > 0 ? (
+          <>
+            {" "}et dépend <b style={{ color: INDIRECT }}>indirectement de {plural(indirect.length, "autre", "autres")}</b>, par ces outils (en orange)
+          </>
+        ) : null}
+        .
       </>
     );
   }
@@ -186,13 +210,14 @@ export default function MapExplorer({ params, onOpen }: { params: Record<string,
   useEffect(() => {
     if (!mode) return;
     setLayers(DEFAULT_LAYERS[mode]);
-    setDepth(mode === "impact" ? 6 : 1);
+    setDepth(mode === "impact" ? 6 : mode === "dependances" ? 3 : 1);
     setOnlyData(true);
   }, [mode]);
 
   const ready = !!mode && (mode === "flux" ? !!dataId && !!db.entities[dataId] : !!focus && !!db.entities[focus]);
   const view = useMemo(() => (ready ? buildView(db, { mode: mode!, focusId: focus, depth, layers, dataId, onlyData, starOnly: star }) : { nodes: [], edges: [] }), [db, ready, mode, focus, depth, layers, dataId, onlyData, star]);
   const impact = useMemo(() => (ready && mode === "impact" && focus ? computeImpact(db, focus, depth) : null), [db, ready, mode, focus, depth]);
+  const upstream = useMemo(() => (ready && mode === "dependances" && focus ? computeUpstream(db, focus, depth) : null), [db, ready, mode, focus, depth]);
   const sugg = useMemo(() => (mode && !ready ? suggestions(db, mode) : []), [db, mode, ready]);
 
   const rfNodes: Node[] = useMemo(() => {
@@ -211,21 +236,21 @@ export default function MapExplorer({ params, onOpen }: { params: Record<string,
         id: n.id,
         type: "ref",
         position: { x: n.x, y: n.y },
-        data: { e: n.e, dim: n.dim, level: mode === "impact" ? n.level : undefined, focus: n.id === focus && mode !== "urbanisation", vertical: mode === "urbanisation" },
+        data: { e: n.e, dim: n.dim, level: mode === "impact" || mode === "dependances" ? n.level : undefined, up: mode === "dependances", focus: n.id === focus && mode !== "urbanisation", vertical: mode === "urbanisation" },
       })),
     ];
   }, [view, focus, mode]);
   const rfEdges: Edge[] = useMemo(
     () =>
       view.edges.map((e) => {
-        const color = e.highlight ? "#EF3125" : e.kind === "flow" ? "#0e7490" : e.kind === "supports" ? TYPES.process.color : "#94a3b8";
+        const color = e.kind === "impact-indirect" || e.kind === "dep-indirect" ? INDIRECT : e.highlight ? DIRECT : e.kind === "flow" ? "#0e7490" : e.kind === "supports" ? TYPES.process.color : "#94a3b8";
         return {
           id: e.id,
           source: e.from,
           target: e.to,
-          label: mode === "flux" || e.kind === "flow" || e.kind === "next" ? e.label : undefined,
+          label: mode === "flux" || mode === "dependances" || e.kind === "flow" || e.kind === "next" ? e.label : undefined,
           type: "smoothstep",
-          animated: mode === "impact" && e.kind === "impact",
+          animated: mode === "impact" && e.kind.startsWith("impact"),
           style: { stroke: color, strokeWidth: e.highlight || e.kind === "flow" ? 2 : 1.2, strokeDasharray: e.dashed ? "5 4" : undefined, opacity: mode === "flux" && dataId && !e.highlight ? 0.35 : 1 },
           labelStyle: { fontSize: 10, fill: "#334155" },
           labelBgStyle: { fill: "#fff", fillOpacity: 0.9 },
@@ -365,9 +390,24 @@ export default function MapExplorer({ params, onOpen }: { params: Record<string,
               </li>
             ))}
             {mode === "impact" && (
-              <li>
-                <span className="lg-line" style={{ borderColor: "#EF3125" }} /> propagation de la panne (« direct », puis « +1 », « +2 »… étapes)
-              </li>
+              <>
+                <li>
+                  <span className="lg-line" style={{ borderColor: DIRECT }} /> touché directement
+                </li>
+                <li>
+                  <span className="lg-line dashed" style={{ borderColor: INDIRECT }} /> touché indirectement, par un autre outil (« +1 », « +2 »… étapes)
+                </li>
+              </>
+            )}
+            {mode === "dependances" && (
+              <>
+                <li>
+                  <span className="lg-line" style={{ borderColor: DIRECT }} /> dépendance directe
+                </li>
+                <li>
+                  <span className="lg-line dashed" style={{ borderColor: INDIRECT }} /> dépendance indirecte (ex. la Comptabilité utilise Anael, alimenté par Gescom)
+                </li>
+              </>
             )}
             {mode === "flux" && (
               <>
@@ -416,10 +456,10 @@ export default function MapExplorer({ params, onOpen }: { params: Record<string,
 
         {advanced && (
           <div className="adv">
-            {(mode === "ecosysteme" || mode === "impact") && (
+            {(mode === "ecosysteme" || mode === "impact" || mode === "dependances") && (
               <label>
-                {mode === "impact" ? `Cascade : ${depth} étape${depth > 1 ? "s" : ""} au plus` : `Distance : ${depth === 1 ? "voisins directs" : depth + " niveaux"}`}
-                <input type="range" min={1} max={mode === "impact" ? 8 : 3} value={depth} onChange={(e) => setDepth(Number(e.target.value))} />
+                {mode !== "ecosysteme" ? `Cascade : ${depth} étape${depth > 1 ? "s" : ""} au plus` : `Distance : ${depth === 1 ? "voisins directs" : depth + " niveaux"}`}
+                <input type="range" min={1} max={mode !== "ecosysteme" ? 8 : 3} value={depth} onChange={(e) => setDepth(Number(e.target.value))} />
               </label>
             )}
             {mode === "ecosysteme" && (
@@ -520,6 +560,16 @@ export default function MapExplorer({ params, onOpen }: { params: Record<string,
         </div>
       </div>
 
+      {upstream && focus && (
+        <aside className="mapx-impact">
+          <h3>
+            <Icon name="Layers" /> Ce dont « {db.entities[focus]?.name} » dépend
+          </h3>
+          <DepBlock title="Directement" color={DIRECT} items={[...upstream.entries()].filter(([k, v]) => v.level === 1 && view.nodes.some((n) => n.id === k))} />
+          <DepBlock title="Indirectement, par un autre outil" color={INDIRECT} items={[...upstream.entries()].filter(([k, v]) => v.level > 1 && view.nodes.some((n) => n.id === k))} />
+          <p className="muted small">Les dépendances viennent des fiches : qui utilise quoi, flux entre outils, hébergements, liens « dépend de ». Plus elles sont renseignées, plus la réponse est complète.</p>
+        </aside>
+      )}
       {impact && focus && (
         <aside className="mapx-impact">
           <h3>
@@ -531,15 +581,24 @@ export default function MapExplorer({ params, onOpen }: { params: Record<string,
             extra={(id) => (db.entities[id].f.rto ? <Badge color={db.entities[id].f.rto <= 4 ? "#EF3125" : "#d97706"}>à relancer en {db.entities[id].f.rto} h</Badge> : null)}
           />
           <ImpactBlock
-            title="Solutions touchées"
-            items={solsTouched}
+            title="Solutions touchées directement"
+            items={solsTouched.filter(([, v]) => v.level === 1)}
+            extra={(id) => {
+              const f = db.entities[id].f;
+              return f.criticality ? <Badge color={CRIT_COLOR[f.criticality]}>criticité {f.criticality.toLowerCase()}</Badge> : null;
+            }}
+          />
+          <ImpactBlock
+            title="Solutions touchées indirectement"
+            color={INDIRECT}
+            items={solsTouched.filter(([, v]) => v.level > 1)}
             extra={(id) => {
               const f = db.entities[id].f;
               const ex = bestExit(f);
               return (
                 <span className="imp-sol">
                   {monthlyCost(f) > 0 && <span>{euro(monthlyCost(f))}/mois</span>}
-                  {f.dependency && <Badge color={f.dependency === "Forte" ? "#EF3125" : f.dependency === "Moyenne" ? "#d97706" : "#018752"}>dépendance {f.dependency.toLowerCase()}</Badge>}
+                  {f.criticality && <Badge color={CRIT_COLOR[f.criticality]}>criticité {f.criticality.toLowerCase()}</Badge>}
                   <span className="muted">{activeAlternatives(f).length ? (ex.weeks !== undefined ? `sortie ≈ ${ex.weeks} sem.` : "") : "pas d'alternative"}</span>
                 </span>
               );
@@ -565,12 +624,33 @@ export default function MapExplorer({ params, onOpen }: { params: Record<string,
   );
 }
 
-function ImpactBlock({ title, items, extra }: { title: string; items: [string, { level: number; via?: string; reason?: string }][]; extra?: (id: string) => React.ReactNode }) {
+function DepBlock({ title, items, color }: { title: string; color: string; items: [string, { level: number; via?: string; reason?: string }][] }) {
   const db = useStore((s) => s.db);
   if (!items.length) return null;
   return (
     <>
-      <div className="group-t">
+      <div className="group-t" style={{ color }}>
+        {title} <span className="cnt">{items.length}</span>
+      </div>
+      <ul className="linklist">
+        {items.map(([id, v]) => (
+          <li key={id}>
+            <EntityLink e={db.entities[id]} />
+            <span className="grow" />
+            <span className="muted small">{db.entities[v.via!]?.type === "actor" ? v.reason : `via ${db.entities[v.via!]?.name}`}</span>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+function ImpactBlock({ title, items, extra, color }: { title: string; items: [string, { level: number; via?: string; reason?: string }][]; extra?: (id: string) => React.ReactNode; color?: string }) {
+  const db = useStore((s) => s.db);
+  if (!items.length) return null;
+  return (
+    <>
+      <div className="group-t" style={color ? { color } : undefined}>
         {title} <span className="cnt">{items.length}</span>
       </div>
       <ul className="linklist">

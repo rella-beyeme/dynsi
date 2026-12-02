@@ -18,7 +18,7 @@ export async function seed() {
     for (const f of demo.frameworks) await c.query("INSERT INTO framework (id, name, version, editable) VALUES ($1,$2,$3,$4) ON CONFLICT (id) DO NOTHING", [f.id, f.name, f.version, f.editable]);
     for (const r of demo.requirements) await c.query("INSERT INTO requirement (id, framework_id, ref, title, applies_to) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (id) DO NOTHING", [r.id, r.frameworkId, r.ref, r.title, r.appliesTo]);
     for (const s of demo.discoverySources)
-      await c.query("INSERT INTO discovery_source (id, name, kind, feeds, mode, enabled, note) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (id) DO NOTHING", [s.id, s.name, s.kind, s.feeds, s.mode, s.id === "src-csv", s.note || null]);
+      await c.query("INSERT INTO discovery_source (id, name, kind, feeds, mode, enabled, note) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (id) DO NOTHING", [s.id, s.name, s.kind, s.feeds, s.mode, s.id === "src-csv" || s.id === "src-sonde", s.note || null]);
   });
 
   const empty = Number((await q("SELECT count(*) FROM entity")).rows[0].count) === 0;

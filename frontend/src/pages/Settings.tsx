@@ -40,7 +40,7 @@ export default function Settings() {
       setPaste("");
       notify("Données importées");
     } catch {
-      notify("Ce n'est pas un export DynSI valide", "err");
+      notify("Ce n'est pas un export DynMapSI valide", "err");
     }
   };
   const custom = db.customFields[type] || [];
@@ -189,7 +189,7 @@ export default function Settings() {
             )}
             {jsonBox === "in" && (
               <div className="mt-s stack">
-                <textarea rows={6} className="json-box" placeholder="Collez ici le contenu d'un export DynSI" value={paste} onChange={(e) => setPaste(e.target.value)} />
+                <textarea rows={6} className="json-box" placeholder="Collez ici le contenu d'un export DynMapSI" value={paste} onChange={(e) => setPaste(e.target.value)} />
                 <div>
                   <Btn kind="primary" icon="Check" onClick={() => loadJson(paste)} disabled={!paste.trim()}>
                     Charger ces données
@@ -291,7 +291,7 @@ function UsersAdmin() {
   };
   const nq = filter.trim().toLowerCase();
   const shown = rows.filter((u) => !nq || `${u.display_name} ${u.username}`.toLowerCase().includes(nq));
-  const SOURCE: Record<string, string> = { local: "Compte DynSI", entra: "Microsoft Entra ID", ad: "Active Directory", dev: "Démo" };
+  const SOURCE: Record<string, string> = { local: "Compte DynMapSI", entra: "Microsoft Entra ID", ad: "Active Directory", dev: "Démo" };
   return (
     <Card
       title="Utilisateurs & droits"
@@ -302,7 +302,7 @@ function UsersAdmin() {
       }
     >
       <p className="muted small">
-        <b>Comptes DynSI</b> : e-mail et mot de passe, créés ici ; le mot de passe provisoire est à changer à la première connexion.
+        <b>Comptes DynMapSI</b> : e-mail et mot de passe, créés ici ; le mot de passe provisoire est à changer à la première connexion.
         <b> Microsoft et Active Directory</b> : le rôle vient des groupes à chaque connexion, sauf s'il est « figé ». Désactiver un compte coupe immédiatement sa session.
         {!isSuper && " Seul un super administrateur gère les comptes administrateurs."}
       </p>
@@ -431,7 +431,7 @@ function ImportExport() {
       d = JSON.parse(raw);
       if (!d.entities) throw new Error();
     } catch {
-      return notify("Ce n'est pas un export DynSI valide", "err");
+      return notify("Ce n'est pas un export DynMapSI valide", "err");
     }
     setBusy(true);
     try {

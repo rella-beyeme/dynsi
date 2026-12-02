@@ -1,4 +1,4 @@
-# DynSI — cartographie du SI Dyneff
+# DynMapSI — cartographie du SI Dyneff
 
 Référentiel structuré du SI, cartographie guidée par question (que se passe-t-il si un élément tombe, avec quoi est-il en relation, par où passe une donnée, comment un processus est outillé), studio de schémas sur **Excalidraw** relié au référentiel, découverte automatique, conformité NIS 2, risques, fournisseurs, et le recensement **DynMap** intégré : fiche Solution complète (coûts, licences, PRA, dépendance, sortie), tableau « Coûts & dépendances » et circuit déclaration → validation.
 
@@ -12,21 +12,49 @@ L'organigramme de novembre 2026 (17 directions, 82 équipes) et les 33 société
 
 Successeur de DynDraw : le dessin n'est plus la base de données. Chaque forme du Studio porte l'identifiant de l'objet qu'elle représente ; un renommage, une suppression ou un lien dessiné mais non déclaré est signalé.
 
-> **Nom** : l'outil s'appelle **DynSI**. Il réunit le prototype DynMap (recensement des applications, coûts, dépendance) et la cartographie dynCarto. Il s'installe à côté du prototype DynMap sans le toucher (projet Docker `dynsi`, volume `dynsi_data`, port 8083) ; une fois les données reprises, le prototype peut être arrêté.
+> **Nom** : l'outil s'appelle **DynMapSI**. Il réunit le prototype DynMap (recensement des applications, coûts, dépendance) et la cartographie dynCarto. Il s'installe à côté du prototype DynMap sans le toucher (projet Docker `dynsi`, volume `dynsi_data`, port 8083) ; une fois les données reprises, le prototype peut être arrêté.
 
 ## Recensement : « Qui utilise quoi ? »
 
 - **Vue d'ensemble** : une ligne par solution, une colonne par direction. ★ propriétaire, ● utilise directement, ○ en dépend sans l'utiliser (un outil qu'elle utilise est alimenté par celui-ci, ou en dépend). Un clic sur une case vide indique que la direction utilise l'outil.
 - **Fiche par direction** : les outils utilisés, ceux dont la direction dépend sans le savoir, l'ajout rapide d'un outil cité (existant ou nouveau), les questions d'entretien ; imprimable pour l'atelier.
-- **Référentiel de départ** (`SEED_STARTER=true`) : les outils déjà cités par la DSI (Sage, Esker, Gescom, Anael, Bob, Microsoft 365, Entra ID, AD, Darktrace, n8n, DynProject, DynSI, DynIA) et des fonctions à outiller (caisse des stations, cartes carburant…), toutes « À valider ». Aucun coût ni contrat n'est pré-rempli.
+- **Référentiel de départ** (`SEED_STARTER=true`) : les outils déjà cités par la DSI (Sage, Esker, Gescom, Anael, Bob, Microsoft 365, Entra ID, AD, Darktrace, n8n, DynProject, DynMapSI, DynIA) et des fonctions à outiller (caisse des stations, cartes carburant…), toutes « À valider ». Aucun coût ni contrat n'est pré-rempli.
 - **Aide** : chaque champ a un « ? » qui explique quoi y mettre, avec un exemple (`frontend/src/model/help.ts`). Règle : tout nouveau champ arrive avec son aide.
 - **Reprise de la démonstration** : ce qui a été saisi dans la démo s'exporte (Paramètres) puis se reprend dans la version installée (Paramètres → Reprendre un export, réservé aux administrateurs, tracé au journal).
+
+## Depuis la revue du 2 décembre 2026
+
+- **Déclarants :**
+  - ils ne voient que le référentiel des solutions, avec un filtre par direction ;
+  - ils ajoutent des fiches et complètent les fiches existantes ;
+  - chaque modification s'applique, passe au journal et apparaît à la DSI « à relire ». La DSI peut leur poser une question, à laquelle ils répondent depuis le référentiel.
+- **Fiche Solution :**
+  - les types de solution sont en mots du métier, et plusieurs cases peuvent être cochées ;
+  - la criticité, à 4 niveaux, est dans la section Dépendance ;
+  - le domaine fonctionnel est remplacé par la direction propriétaire ;
+  - les solutions de rechange ont de nouveaux statuts, et « Reprise possible » a une valeur « À trancher » ;
+  - il y a un lien production et un lien test, et la documentation pointe vers DynAcademy.
+- **Cartographie :**
+  - nouvelle question « De quoi un service dépend-il ? » ;
+  - les dépendances indirectes sont en orange ;
+  - le tableau de bord signale les outils critiques isolés et les fiches incomplètes.
+- **Studio :**
+  - brouillons personnels, puis publication ;
+  - zoom limité à 100 % ;
+  - lecture seule pour les lecteurs ;
+  - une flèche entre deux étapes de processus devient un lien « puis ».
+- **Veille du marché (DSI) :** alternatives à une solution, via le serveur IA s'il est configuré.
+- **Infrastructure (DSI et équipe infra) :**
+  - capacité des serveurs : serveur physique, VM et solutions, avec ce qui reste ;
+  - parc matériel et besoins PRA par site ;
+  - arrivées : profil de poste, matériel pris dans le stock, demandes envoyées à la bonne personne, import Silae en CSV.
+- **Sondes de découverte :** scripts Windows et Linux, voir `scripts/sonde/README.md`.
 
 ## Socle
 
 - **Stack** : PostgreSQL 16 · API Node.js/Express · front React (Vite) servi par nginx · Docker Compose
 - **Connexion** : SSO Microsoft Entra ID **et** Active Directory local (LDAPS), au choix sur l'écran de connexion
-- **Connexion** : Microsoft Entra ID (SSO), Active Directory (LDAPS) et comptes locaux DynSI (e-mail + mot de passe haché par scrypt, à changer à la première connexion, verrouillage après 5 erreurs)
+- **Connexion** : Microsoft Entra ID (SSO), Active Directory (LDAPS) et comptes locaux DynMapSI (e-mail + mot de passe haché par scrypt, à changer à la première connexion, verrouillage après 5 erreurs)
 - **Droits** : Super administrateur, Administrateur, Contributeur, Contributeur métier, Déclarant, Lecteur, attribués à partir des groupes AD, des rôles Entra ou à la main pour les comptes locaux
 - **Studio** : Excalidraw `0.18.0-9c2e462` (build de la branche principale du 24/11/2026, plus récent que la version stable 0.18.1), épinglé à cette version exacte
 
@@ -66,19 +94,19 @@ nano .env                 # PUBLIC_URL + Entra ID et/ou Active Directory
 
 ## Configurer Entra ID (SSO Microsoft)
 
-1. Portail Entra → **Inscriptions d'applications** → **Nouvelle inscription** : nom `DynSI`, comptes de cet annuaire uniquement.
-2. **URI de redirection** (plateforme *Web*) : `https://dynsi.dyneff.fr/auth/entra/callback`.
+1. Portail Entra → **Inscriptions d'applications** → **Nouvelle inscription** : nom `DynMapSI`, comptes de cet annuaire uniquement.
+2. **URI de redirection** (plateforme *Web*) : `https://dynmapsi.dyneff.fr/auth/entra/callback`.
 3. **Certificats et secrets** → nouveau secret client → `ENTRA_CLIENT_SECRET` (noter la date d'expiration).
 4. *ID d'application (client)* et *ID de l'annuaire (locataire)* → `ENTRA_CLIENT_ID` et `ENTRA_TENANT_ID`.
-5. **Rôles d'application** → quatre rôles (type *Utilisateurs/Groupes*) : `DynSI.Admin`, `DynSI.Editor`, `DynSI.Business`, `DynSI.Declarant`, `DynSI.Reader`.
-6. **Applications d'entreprise** → DynSI → **Utilisateurs et groupes** : affecter les groupes aux rôles. Activer *Affectation requise* pour réserver l'accès.
+5. **Rôles d'application** → quatre rôles (type *Utilisateurs/Groupes*) : `DynMapSI.Admin`, `DynMapSI.Editor`, `DynMapSI.Business`, `DynMapSI.Declarant`, `DynMapSI.Reader`.
+6. **Applications d'entreprise** → DynMapSI → **Utilisateurs et groupes** : affecter les groupes aux rôles. Activer *Affectation requise* pour réserver l'accès.
 
 La connexion utilise le flux *authorization code* avec PKCE, contrôle de `state`, `nonce` et du locataire. Les rôles d'application sont préférables aux groupes ; pour utiliser des groupes, activez la revendication *groups* et mettez leurs ID d'objet dans `ENTRA_ADMIN`, `ENTRA_EDITOR`, `ENTRA_BUSINESS`, `ENTRA_DECLARANT`, `ENTRA_READER`.
 
 ## Configurer l'Active Directory local
 
 1. Compte de service sans droits particuliers (lecture de l'annuaire) : `LDAP_BIND_DN` / `LDAP_BIND_PASSWORD`.
-2. Groupes `GG_DynSI_Admin`, `GG_DynSI_Contributeur`, `GG_DynSI_Metier`, `GG_DynSI_Declarant`, `GG_DynSI_Lecteur` ; renseigner leurs DN complets. Les groupes imbriqués sont pris en compte.
+2. Groupes `GG_DynMapSI_Admin`, `GG_DynMapSI_Contributeur`, `GG_DynMapSI_Metier`, `GG_DynMapSI_Declarant`, `GG_DynMapSI_Lecteur` ; renseigner leurs DN complets. Les groupes imbriqués sont pris en compte.
 3. **LDAPS (636)** avec le certificat de l'AC interne dans `certs/`. Ne désactivez `LDAP_TLS_VERIFY` que pour un test ponctuel.
 4. Les utilisateurs saisissent `identifiant`, `DYNEFF\identifiant` ou `identifiant@dyneff.local`. Un compte AD désactivé est refusé.
 

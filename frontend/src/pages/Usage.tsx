@@ -3,7 +3,7 @@ import { useStore } from "../model/store";
 import type { Entity } from "../model/types";
 import { SOLUTION_TYPES, TYPES } from "../model/schema";
 import { directions, indirectReason, usageIndex } from "../model/usage";
-import { directionOf, isPending } from "../model/solution";
+import { directionOf, isPending, solTypeLabel } from "../model/solution";
 import { Badge, Btn, EntityPicker, Hint, Icon, Tabs, openEntity } from "../ui/kit";
 import { go } from "../ui/nav";
 
@@ -219,7 +219,7 @@ function DirectionSheet({ dirs, idx, dir }: { dirs: Entity[]; idx: ReturnType<ty
     const name = newName.trim();
     if (!name) return;
     if (Object.values(db.entities).some((e) => e.type === "application" && e.name.toLowerCase() === name.toLowerCase())) return notify("Une solution porte déjà ce nom : ajoutez-la avec la recherche", "err");
-    upsert({ type: "application", name, f: { solutionType: newType || undefined, ownerService: target, userServices: [target], status: "En production" } });
+    upsert({ type: "application", name, f: { solutionType: newType ? [newType] : undefined, ownerService: target, userServices: [target], status: "En production" } });
     setNewName("");
     setNewType("");
     notify(`${name} créé : complétez la fiche plus tard`);
@@ -258,7 +258,7 @@ function DirectionSheet({ dirs, idx, dir }: { dirs: Entity[]; idx: ReturnType<ty
               {d.name} <span className="muted">— outils utilisés</span>
             </h2>
             <p className="muted small">
-              Recensement DynSI · {new Date().toLocaleDateString("fr-FR")} · {teams.length} équipe{teams.length > 1 ? "s" : ""} : {teams.map((t) => t.name).join(", ") || "—"}
+              Recensement DynMapSI · {new Date().toLocaleDateString("fr-FR")} · {teams.length} équipe{teams.length > 1 ? "s" : ""} : {teams.map((t) => t.name).join(", ") || "—"}
             </p>
           </div>
         </div>
@@ -276,7 +276,6 @@ function DirectionSheet({ dirs, idx, dir }: { dirs: Entity[]; idx: ReturnType<ty
                 <th>Type</th>
                 <th>Qui l'utilise</th>
                 <th>Criticité</th>
-                <th>Dépendance</th>
                 <th>Fiche</th>
                 <th className="no-print" />
               </tr>
@@ -292,12 +291,11 @@ function DirectionSheet({ dirs, idx, dir }: { dirs: Entity[]; idx: ReturnType<ty
                       </button>
                       {s.f.businessPurpose && <div className="muted small">{s.f.businessPurpose}</div>}
                     </td>
-                    <td className="small">{s.f.solutionType || <span className="todo">à préciser</span>}</td>
+                    <td className="small">{solTypeLabel(s.f) || <span className="todo">à préciser</span>}</td>
                     <td className="small">
                       {du.owner && <Badge color="#EF3125">propriétaire</Badge>} {du.actors.map((a) => (a === d.id ? "Toute la direction" : db.entities[a]?.name)).join(", ")}
                     </td>
                     <td className="small">{s.f.criticality || <span className="todo">?</span>}</td>
-                    <td className="small">{s.f.dependency || <span className="todo">?</span>}</td>
                     <td className="small">{isPending(s) ? <Badge color="#b45309">à confirmer</Badge> : <Badge color="#018752">validée</Badge>}</td>
                     <td className="no-print">
                       <button className="icon-btn sm" title="Cette direction ne l'utilise pas" onClick={() => removeUse(s)}>
@@ -338,7 +336,7 @@ function DirectionSheet({ dirs, idx, dir }: { dirs: Entity[]; idx: ReturnType<ty
               <Btn kind="primary" icon="Plus" onClick={create} disabled={!newName.trim()}>
                 Créer
               </Btn>
-              <Hint text="Créé avec la direction (ou l'équipe choisie) comme propriétaire et utilisatrice. Complétez la fiche plus tard : coût, dépendance, contrat…" />
+              <Hint text="Créé avec la direction (ou l'équipe choisie) comme propriétaire et utilisatrice. Complétez la fiche plus tard : coût, criticité, contrat…" />
             </div>
           </div>
         )}
@@ -378,7 +376,7 @@ function DirectionSheet({ dirs, idx, dir }: { dirs: Entity[]; idx: ReturnType<ty
           ))}
         </ol>
         <div className="print-only sheet-notes">
-          <div className="group-t">Autres outils cités (à saisir dans DynSI)</div>
+          <div className="group-t">Autres outils cités (à saisir dans DynMapSI)</div>
           {Array.from({ length: 8 }).map((_, i) => (
             <div key={i} className="line" />
           ))}

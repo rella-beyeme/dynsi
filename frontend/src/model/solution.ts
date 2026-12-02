@@ -39,7 +39,7 @@ export function noticeDeadline(f: Record<string, any>): string | undefined {
   return d.toISOString().slice(0, 10);
 }
 
-export const activeAlternatives = (f: Record<string, any>): Alternative[] => (Array.isArray(f.alternatives) ? f.alternatives : []).filter((a: Alternative) => a?.status !== "Écartée");
+export const activeAlternatives = (f: Record<string, any>): Alternative[] => (Array.isArray(f.alternatives) ? f.alternatives : []).filter((a: Alternative) => (a?.status as string) !== "Écartée");
 
 export function bestExit(f: Record<string, any>): { difficulty?: number; weeks?: number } {
   const alts = activeAlternatives(f);
@@ -53,15 +53,15 @@ export function bestExit(f: Record<string, any>): { difficulty?: number; weeks?:
 export function completeness(f: Record<string, any>): { score: number; missing: string[] } {
   const checks: [boolean, string][] = [
     [!!f.businessPurpose, "à quoi elle sert"],
-    [!!f.ownerService && (f.userServices || []).length > 0, "service propriétaire et services utilisateurs"],
+    [!!f.ownerService && (f.userServices || []).length > 0, "direction propriétaire et services utilisateurs"],
     [f.costModel === "Gratuit" || annualCost(f) > 0, "coût"],
     [!!f.costModel, "abonnement ou licence"],
     [f.licensesTotal !== undefined && realUsers(f) !== undefined, "licences et utilisateurs"],
     [!!f.outageImpact || !!f.pra, "hébergement et PRA"],
-    [!!f.dependency, "niveau de dépendance"],
+    [!!f.criticality, "criticité"],
     [f.vendorMonopoly !== undefined, "monopole de l'éditeur"],
-    [activeAlternatives(f).length > 0 || !!f.knownAlternatives, "alternatives"],
-    [!!f.takeover, "reprise possible"],
+    [activeAlternatives(f).length > 0, "solutions de rechange"],
+    [!!f.takeover && f.takeover !== "À trancher", "reprise possible"],
   ];
   return { score: checks.filter((c) => c[0]).length * 10, missing: checks.filter((c) => !c[0]).map((c) => c[1]) };
 }
@@ -70,11 +70,11 @@ export function completeness(f: Record<string, any>): { score: number; missing: 
 export function riskScore(f: Record<string, any>): number {
   const alts = activeAlternatives(f);
   const best = bestExit(f).difficulty ?? 3;
-  let s = { Forte: 30, Moyenne: 15, Faible: 5 }[f.dependency as string] ?? 10;
+  let s = ({ Vitale: 30, Élevée: 22, Moyenne: 12, Faible: 5 } as Record<string, number>)[f.criticality as string] ?? 10;
   if (f.vendorMonopoly) s += 15;
   if (!alts.length) s += 10;
   s += ({ 5: 10, 4: 7, 3: 4 } as Record<number, number>)[best] ?? 0;
-  s += ({ Impossible: 10, Prestataire: 4, Interne: 0, "Les deux": 0 } as Record<string, number>)[f.takeover] ?? 5;
+  s += ({ Impossible: 10, Prestataire: 4, Interne: 0, "Les deux": 0, "À trancher": 5 } as Record<string, number>)[f.takeover] ?? 5;
   if (!f.pra) s += 8;
   if (f.backup !== true) s += 4;
   if (f.reversibility !== true && !f.dataExport) s += 5;
@@ -83,7 +83,34 @@ export function riskScore(f: Record<string, any>): number {
   return Math.min(100, s);
 }
 
+/** Types d'une solution : une liste (plusieurs cases possibles) ; l'ancien format texte est accepté. */
+export const solTypes = (f: Record<string, any>): string[] => (Array.isArray(f.solutionType) ? f.solutionType : f.solutionType ? [f.solutionType] : []);
+export const solTypeLabel = (f: Record<string, any>) => solTypes(f).join(" · ");
+
 export const isPending = (e?: Entity) => e?.type === "application" && e.f.validation === "À valider";
+/** Fiche modifiée par un déclarant, à relire par la DSI (ou question en attente de réponse) */
+export const needsReview = (e?: Entity) => e?.type === "application" && !!e.f.review;
+/** Outil critique « isolé » (cas de Bob) : vital ou élevé, sans solution de rechange,
+ *  géré hors DSI ou sans responsable technique connu. */
+export function isolatedCritical(e: Entity): string[] {
+  const f = e.f;
+  if (e.type !== "application" || !["Vitale", "Élevée"].includes(f.criticality) || f.status === "Décommissionnée") return [];
+  const why: string[] = [];
+  if (!activeAlternatives(f).length) why.push("aucune solution de rechange");
+  if (f.managedBy === "Service métier" || f.managedBy === "Ne sait pas" || !f.managedBy) why.push(f.managedBy ? `gérée par : ${f.managedBy.toLowerCase()}` : "personne ne la gère côté technique");
+  if (!f.pra && f.backup !== true) why.push("ni PRA ni sauvegarde connus");
+  if (f.regulatory) why.push("obligation réglementaire liée");
+  return why.length >= 2 ? why : [];
+}
+/** Direction propriétaire et directions utilisatrices d'une solution */
+export function solutionDirections(db: DB, e: Entity): string[] {
+  const out = new Set<string>();
+  for (const a of [e.f.ownerService, ...(e.f.userServices || [])]) {
+    const d = directionOf(db, a);
+    if (d && d.f.kind === "Direction") out.add(d.id);
+  }
+  return [...out];
+}
 
 /** Direction d'un service (l'acteur lui-même s'il est une direction). */
 export function directionOf(db: DB, actorId?: string): Entity | undefined {

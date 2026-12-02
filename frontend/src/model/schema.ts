@@ -24,6 +24,9 @@ export const TYPES: Record<EntityType, TypeMeta> = {
   actor: { label: "Acteur", plural: "Acteurs & organisation", color: "#018752", bg: "#dcfce7", icon: "Users", layer: "Écosystème" },
   vendor: { label: "Fournisseur", plural: "Fournisseurs", color: "#be185d", bg: "#fce7f3", icon: "Handshake", layer: "Écosystème" },
   risk: { label: "Risque", plural: "Risques", color: "#b45309", bg: "#fef3c7", icon: "ShieldAlert", layer: "Gouvernance" },
+  device: { label: "Matériel", plural: "Parc matériel", color: "#4338ca", bg: "#e0e7ff", icon: "Laptop", layer: "Parc" },
+  profile: { label: "Profil de poste", plural: "Profils de poste", color: "#0f766e", bg: "#ccfbf1", icon: "IdCard", layer: "Parc" },
+  arrival: { label: "Arrivée", plural: "Arrivées", color: "#c2410c", bg: "#ffedd5", icon: "UserPlus", layer: "Parc" },
 };
 
 export const CRITICALITY = ["Faible", "Moyenne", "Élevée", "Vitale"];
@@ -35,7 +38,33 @@ export const CRIT_COLOR: Record<string, string> = {
 };
 export const ENVIRONMENTS = ["Production", "Préproduction", "Recette", "Test", "Développement"];
 export const DIC = ["1 - Faible", "2 - Moyen", "3 - Fort", "4 - Très fort"];
-export const SOLUTION_TYPES = ["Logiciel / progiciel", "SaaS", "Plateforme / middleware", "Service managé", "Développement interne", "Site web", "Fichier Excel / Access critique", "No-code", "IA", "Matériel métier", "Autre"];
+/** Types de solution en mots du métier (revue du 2 décembre 2026) */
+export const SOLUTION_TYPES = [
+  "Logiciel installé sur le poste",
+  "Application en ligne d'un fournisseur",
+  "Application développée par Dyneff",
+  "Site web",
+  "Fichier Excel ou Access",
+  "Assistant IA",
+  "Équipement avec son logiciel",
+  "Service géré par un prestataire",
+  "Brique technique (DSI)",
+  "Je ne sais pas",
+];
+/** Statuts d'une solution de rechange */
+export { ALT_STATUSES } from "./types";
+export const TAKEOVER = ["À trancher", "Interne", "Prestataire", "Les deux", "Impossible"];
+/** Matériel du parc */
+export const DEVICE_KINDS = ["PC portable", "PC fixe", "PC cyber « Internet »", "PC cyber « réseau »", "Téléphone mobile", "Tablette", "Écran", "Autre matériel"];
+export const DEVICE_STATUS = ["En stock", "Attribué", "Réservé PRA", "En réparation", "Réformé"];
+/** Besoins PRA d'un site : champ du site ↔ type de matériel */
+export const PRA_NEEDS: [string, string][] = [
+  ["praPcInternet", "PC cyber « Internet »"],
+  ["praPcNetwork", "PC cyber « réseau »"],
+  ["praLaptop", "PC portable"],
+  ["praPhone", "Téléphone mobile"],
+];
+const HOST_KINDS = ["Serveur physique", "Cluster / hyperviseur", "Stockage / sauvegarde"];
 
 // ---------------------------------------------------------------------
 // Champs natifs par type (les champs personnalisés s'ajoutent en paramètres)
@@ -44,16 +73,14 @@ export const SOLUTION_TYPES = ["Logiciel / progiciel", "SaaS", "Plateforme / mid
 export const FIELDS: Record<EntityType, FieldDef[]> = {
   application: [
     // ---- Identité
-    { key: "solutionType", label: "Type de solution", type: "select", options: SOLUTION_TYPES, list: true, group: "Identité", required: true },
+    { key: "solutionType", label: "Type de solution (un ou plusieurs)", type: "multiselect", options: SOLUTION_TYPES, list: true, group: "Identité", required: true },
+    { key: "ownerService", label: "Direction / service propriétaire", type: "ref", refTypes: ["actor"], kinds: ["Direction", "Équipe", "Service"], group: "Identité", required: true },
     { key: "parentSolution", label: "Module de… (facultatif)", type: "ref", refTypes: ["application"], group: "Identité", help: "Ex. un module de l'ERP, un site rattaché à une plateforme" },
     { key: "editor", label: "Éditeur / prestataire", type: "text", group: "Identité" },
     { key: "businessPurpose", label: "À quoi elle sert", type: "textarea", group: "Identité" },
     { key: "status", label: "Statut", type: "select", options: ["En étude", "En développement", "En production", "Dépréciée", "Décommissionnée"], list: true, group: "Identité" },
-    { key: "criticality", label: "Criticité", type: "select", options: CRITICALITY, list: true, group: "Identité" },
-    { key: "domain", label: "Domaine fonctionnel", type: "select", options: ["Réseau stations", "Fioul & livraison", "Cartes carburant B2B", "Logistique & dépôts", "GazElec", "Finance", "RH", "Commercial", "Marketing & web", "Socle IT", "Sécurité", "Data & BI"], group: "Identité" },
     { key: "technology", label: "Technologie", type: "text", group: "Identité" },
     // ---- Organisation (DynMap)
-    { key: "ownerService", label: "Service propriétaire", type: "ref", refTypes: ["actor"], kinds: ["Direction", "Équipe", "Service"], group: "Organisation", required: true },
     { key: "userServices", label: "Services utilisateurs", type: "refs", refTypes: ["actor"], kinds: ["Direction", "Équipe", "Service"], group: "Organisation" },
     { key: "managedBy", label: "Gérée par", type: "select", options: ["DSI", "Service métier", "Prestataire", "Ne sait pas"], list: true, group: "Organisation" },
     { key: "funding", label: "Payée par", type: "select", options: ["Budget DSI", "Budget du service", "Carte bancaire", "Note de frais", "Refacturée groupe", "Gratuite", "Ne sait pas"], group: "Organisation" },
@@ -88,24 +115,21 @@ export const FIELDS: Record<EntityType, FieldDef[]> = {
     { key: "rpo", label: "RPO / PDMA (h)", type: "number", group: "Hébergement & PRA", help: "Perte de données maximale admissible" },
     { key: "backup", label: "Sauvegarde en place", type: "bool", group: "Hébergement & PRA" },
     { key: "lastPraTest", label: "Dernier test du PRA", type: "date", group: "Hébergement & PRA" },
-    // ---- Dépendance
-    { key: "dependency", label: "Niveau de dépendance", type: "select", options: ["Faible", "Moyenne", "Forte"], list: true, group: "Dépendance" },
-    { key: "canWorkWithout", label: "Peut-on travailler sans ?", type: "select", options: ["Oui", "Partiellement", "Non"], group: "Dépendance" },
+    // ---- Dépendance : la criticité est la seule mesure de l'importance d'un outil
+    { key: "criticality", label: "Criticité", type: "select", options: CRITICALITY, list: true, group: "Dépendance" },
     { key: "degradedMode", label: "Mode dégradé possible", type: "textarea", group: "Dépendance" },
-    { key: "maxOutage", label: "Arrêt supportable", type: "text", group: "Dépendance", help: "Ex. « 2 jours »" },
     { key: "regulatory", label: "Obligation réglementaire liée", type: "textarea", group: "Dépendance" },
     // ---- Marché
     { key: "vendorMonopoly", label: "Éditeur en monopole", type: "bool", group: "Marché" },
-    { key: "knownAlternatives", label: "Alternatives connues", type: "textarea", group: "Marché" },
     { key: "vendorRisk", label: "Risque éditeur (pérennité)", type: "select", options: ["Faible", "Moyen", "Élevé"], group: "Marché" },
     { key: "alternatives", label: "Solutions de rechange", type: "alternatives", group: "Marché" },
+    { key: "marketWatch", label: "Veille du marché", type: "textarea", group: "Marché", dsiOnly: true },
     // ---- Reprise
-    { key: "takeover", label: "Reprise possible", type: "select", options: ["Interne", "Prestataire", "Les deux", "Impossible"], group: "Reprise" },
+    { key: "takeover", label: "Reprise possible", type: "select", options: TAKEOVER, group: "Reprise" },
     { key: "takeoverSkills", label: "Compétences nécessaires", type: "text", group: "Reprise" },
     { key: "codeOwnership", label: "Propriété du code", type: "select", options: ["Éditeur", "Dyneff", "Prestataire", "Open source", "Partagée"], group: "Reprise" },
     { key: "dataExport", label: "Export des données (format)", type: "text", group: "Reprise" },
     { key: "reversibility", label: "Clause de réversibilité", type: "bool", group: "Reprise" },
-    { key: "sourceEscrow", label: "Code source sous séquestre", type: "bool", group: "Reprise" },
     // ---- Contrat
     { key: "contractUrl", label: "Contrat (SharePoint ou \\serveur\\partage)", type: "url", group: "Contrat" },
     { key: "contractRef", label: "Référence du contrat", type: "text", group: "Contrat" },
@@ -121,8 +145,9 @@ export const FIELDS: Record<EntityType, FieldDef[]> = {
     { key: "nis2", label: "Périmètre NIS 2", type: "bool", group: "Sécurité" },
     { key: "goLive", label: "Mise en service", type: "date", group: "Cycle de vie" },
     { key: "decommission", label: "Décommissionnement prévu", type: "date", group: "Cycle de vie" },
-    { key: "links", label: "URL (prod)", type: "url", group: "Liens" },
-    { key: "doc", label: "Documentation (GED)", type: "url", group: "Liens" },
+    { key: "links", label: "Lien production", type: "url", group: "Liens" },
+    { key: "testUrl", label: "Lien test", type: "url", group: "Liens" },
+    { key: "doc", label: "Documentation (DynAcademy)", type: "url", group: "Liens" },
   ],
   process: [
     { key: "level", label: "Niveau", type: "select", options: ["Processus", "Activité", "Tâche"], list: true, group: "Général" },
@@ -142,6 +167,20 @@ export const FIELDS: Record<EntityType, FieldDef[]> = {
     { key: "eos", label: "Fin de support éditeur", type: "date", group: "Technique" },
     { key: "exposed", label: "Exposé Internet", type: "bool", group: "Sécurité" },
     { key: "criticality", label: "Criticité", type: "select", options: CRITICALITY, group: "Général" },
+    // ---- Capacité (serveurs physiques, clusters, baies)
+    { key: "cpuCores", label: "Cœurs physiques", type: "number", group: "Capacité", showIf: { key: "kind", in: HOST_KINDS } },
+    { key: "ramGb", label: "Mémoire (Go)", type: "number", group: "Capacité", showIf: { key: "kind", in: HOST_KINDS } },
+    { key: "storageGb", label: "Stockage (Go)", type: "number", group: "Capacité", showIf: { key: "kind", in: HOST_KINDS } },
+    { key: "cpuOvercommit", label: "Surallocation CPU admise", type: "number", group: "Capacité", showIf: { key: "kind", in: HOST_KINDS } },
+    // ---- Ressources allouées (machines virtuelles)
+    { key: "host", label: "Hébergée sur", type: "ref", refTypes: ["infra"], kinds: HOST_KINDS, group: "Ressources allouées", showIf: { key: "kind", in: ["Machine virtuelle"] } },
+    { key: "vcpu", label: "vCPU alloués", type: "number", group: "Ressources allouées", showIf: { key: "kind", in: ["Machine virtuelle"] } },
+    { key: "vramGb", label: "Mémoire allouée (Go)", type: "number", group: "Ressources allouées", showIf: { key: "kind", in: ["Machine virtuelle"] } },
+    { key: "vdiskGb", label: "Disque alloué (Go)", type: "number", group: "Ressources allouées", showIf: { key: "kind", in: ["Machine virtuelle"] } },
+    // ---- Matériel et garantie
+    { key: "serial", label: "Numéro de série", type: "text", group: "Matériel et garantie", showIf: { key: "kind", in: HOST_KINDS } },
+    { key: "warrantyEnd", label: "Fin de garantie", type: "date", group: "Matériel et garantie", showIf: { key: "kind", in: HOST_KINDS } },
+    { key: "warrantyContract", label: "Contrat de garantie / support", type: "url", group: "Matériel et garantie", showIf: { key: "kind", in: HOST_KINDS } },
   ],
   data: [
     { key: "category", label: "Catégorie", type: "select", options: ["Personnelle", "Sensible (art. 9 / bancaire)", "Financière", "Commerciale", "Technique", "Opérationnelle"], list: true, group: "Général" },
@@ -179,6 +218,10 @@ export const FIELDS: Record<EntityType, FieldDef[]> = {
     { key: "city", label: "Ville", type: "text", list: true, group: "Général" },
     { key: "country", label: "Pays", type: "select", options: ["France", "Espagne", "UE"], list: true, group: "Général" },
     { key: "count", label: "Nombre d'implantations", type: "number", group: "Général", help: "Pour un site « modèle » représentant un réseau (ex. stations)" },
+    { key: "praPcInternet", label: "PC cyber « Internet » nécessaires", type: "number", group: "Besoins en cas de PRA" },
+    { key: "praPcNetwork", label: "PC cyber « réseau » nécessaires", type: "number", group: "Besoins en cas de PRA" },
+    { key: "praLaptop", label: "PC portables nécessaires", type: "number", group: "Besoins en cas de PRA" },
+    { key: "praPhone", label: "Téléphones nécessaires", type: "number", group: "Besoins en cas de PRA" },
   ],
   vendor: [
     { key: "services", label: "Prestations", type: "textarea", group: "Général" },
@@ -196,6 +239,41 @@ export const FIELDS: Record<EntityType, FieldDef[]> = {
     { key: "controls", label: "Moyens de maîtrise", type: "textarea", group: "Traitement", help: "Une mesure par ligne. Préfixer par [x] si en place." },
     { key: "residual", label: "Risque résiduel", type: "select", options: ["Faible", "Modéré", "Élevé", "Critique"], list: true, group: "Traitement" },
     { key: "owner", label: "Propriétaire", type: "ref", refTypes: ["actor"], group: "Traitement" },
+  ],
+  device: [
+    { key: "kind", label: "Type de matériel", type: "select", options: DEVICE_KINDS, list: true, group: "Général", required: true },
+    { key: "status", label: "État", type: "select", options: DEVICE_STATUS, list: true, group: "Général", required: true },
+    { key: "quantity", label: "Quantité", type: "number", list: true, group: "Général" },
+    { key: "site", label: "Site", type: "ref", refTypes: ["site"], list: true, group: "Général" },
+    { key: "assignedTo", label: "Attribué à", type: "text", list: true, group: "Attribution", showIf: { key: "status", in: ["Attribué"] } },
+    { key: "assignedArrival", label: "Arrivée liée", type: "ref", refTypes: ["arrival"], group: "Attribution", showIf: { key: "status", in: ["Attribué"] } },
+    { key: "model", label: "Modèle", type: "text", group: "Matériel" },
+    { key: "serial", label: "Numéro de série", type: "text", group: "Matériel" },
+    { key: "purchaseDate", label: "Date d'achat", type: "date", group: "Matériel" },
+    { key: "warrantyEnd", label: "Fin de garantie", type: "date", group: "Matériel" },
+  ],
+  profile: [
+    { key: "devices", label: "Matériel à fournir", type: "multiselect", options: DEVICE_KINDS, list: true, group: "Équipement" },
+    { key: "applications", label: "Accès aux solutions", type: "refs", refTypes: ["application"], group: "Équipement" },
+    { key: "otherAccess", label: "Autres accès", type: "textarea", group: "Équipement" },
+    { key: "silaeJobs", label: "Emplois Silae correspondants", type: "text", group: "Reconnaissance" },
+    { key: "handlerDevices", label: "Qui prépare le matériel", type: "text", list: true, group: "Qui s'en occupe" },
+    { key: "handlerDevicesEmail", label: "E-mail (matériel)", type: "text", group: "Qui s'en occupe" },
+    { key: "handlerPhone", label: "Qui fournit le téléphone", type: "text", group: "Qui s'en occupe" },
+    { key: "handlerPhoneEmail", label: "E-mail (téléphone)", type: "text", group: "Qui s'en occupe" },
+    { key: "handlerAccounts", label: "Qui ouvre les comptes et accès", type: "text", group: "Qui s'en occupe" },
+    { key: "handlerAccountsEmail", label: "E-mail (comptes)", type: "text", group: "Qui s'en occupe" },
+  ],
+  arrival: [
+    { key: "startDate", label: "Date d'arrivée", type: "date", list: true, group: "Arrivée", required: true },
+    { key: "profile", label: "Profil de poste", type: "ref", refTypes: ["profile"], list: true, group: "Arrivée", required: true },
+    { key: "job", label: "Emploi (Silae)", type: "text", group: "Arrivée" },
+    { key: "team", label: "Direction / équipe", type: "ref", refTypes: ["actor"], kinds: ["Direction", "Équipe", "Service"], group: "Arrivée" },
+    { key: "site", label: "Site", type: "ref", refTypes: ["site"], group: "Arrivée" },
+    { key: "manager", label: "Responsable", type: "text", group: "Arrivée" },
+    { key: "origin", label: "Origine", type: "select", options: ["Saisie", "Import Silae"], group: "Arrivée" },
+    { key: "status", label: "Avancement", type: "select", options: ["À préparer", "En cours", "Prêt", "Arrivé", "Annulé"], list: true, group: "Arrivée" },
+    { key: "done", label: "Tâches faites", type: "multiselect", options: [], group: "Suivi", hidden: true },
   ],
 };
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =====================================================================
-# DynSI — sauvegarde de la base (format pg_dump compressé)
+# DynMapSI — sauvegarde de la base (format pg_dump compressé)
 #   ./scripts/backup.sh            → backups/dynsi_AAAA-MM-JJ_HHMM.dump
 #   RETENTION_DAYS=30 ./scripts/backup.sh
 # =====================================================================

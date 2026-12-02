@@ -6,7 +6,8 @@ import { Badge, Bar, Btn, Empty, Icon, Modal, fmtValue, openEntity } from "../ui
 import { go } from "../ui/nav";
 import { appCompleteness } from "./Dashboard";
 import { parseCSV } from "../model/discovery";
-import { euro, isPending, monthlyCost } from "../model/solution";
+import { euro, isPending, monthlyCost, needsReview, solutionDirections } from "../model/solution";
+import { directions } from "../model/usage";
 
 const ORDER: EntityType[] = ["application", "process", "infra", "data", "flow", "actor", "site", "vendor"];
 
@@ -14,20 +15,27 @@ export default function Referential({ params }: { params: Record<string, string>
   const db = useStore((s) => s.db);
   const canWrite = useStore((s) => s.canWrite);
   const role = useStore((s) => s.role);
-  const type = (ORDER.includes(params.type as EntityType) ? params.type : "application") as EntityType;
+  const declarant = role() === "declarant";
+  const order = declarant ? (["application"] as EntityType[]) : ORDER;
+  const type = (order.includes(params.type as EntityType) ? params.type : "application") as EntityType;
   const [q, setQ] = useState("");
+  const [dir, setDir] = useState(params.dir || "");
+  const dirs = useMemo(() => directions(db), [db]);
+  const username = useStore((s) => s.username)();
+  const questions = type === "application" ? byType(db, "application").filter((e) => e.f.review === "Question" && e.f.reviewBy === username) : [];
   const [filters, setFilters] = useState<Record<string, string>>({});
   const [importOpen, setImportOpen] = useState(false);
   const defs = fieldsFor(type, db.customFields[type]);
   const cols = defs.filter((d) => d.list);
-  const filterable = defs.filter((d) => d.list && d.type === "select");
+  const filterable = defs.filter((d) => d.list && (d.type === "select" || d.type === "multiselect") && d.options?.length);
 
   const rows = useMemo(() => {
     const n = q.toLowerCase();
     let list = byType(db, type).filter(
       (e) =>
         (!n || e.name.toLowerCase().includes(n) || (e.code || "").toLowerCase().includes(n) || (e.f.hostname || "").toLowerCase().includes(n) || (e.f.technology || "").toLowerCase().includes(n)) &&
-        Object.entries(filters).every(([k, v]) => !v || e.f[k] === v)
+        Object.entries(filters).every(([k, v]) => !v || (Array.isArray(e.f[k]) ? e.f[k].includes(v) : e.f[k] === v)) &&
+        (type !== "application" || !dir || (dir === "__none" ? !solutionDirections(db, e).length : solutionDirections(db, e).includes(dir)))
     );
     if (type === "process" || type === "actor") {
       // ordre hiérarchique
@@ -41,7 +49,7 @@ export default function Referential({ params }: { params: Record<string, string>
       return out;
     }
     return list.map((e) => ({ ...e, depth: 0 }));
-  }, [db, type, q, filters]);
+  }, [db, type, q, filters, dir]);
 
   const linkCount = (id: string) => db.relations.filter((r) => r.from === id || r.to === id).length;
 
@@ -64,7 +72,11 @@ export default function Referential({ params }: { params: Record<string, string>
       <div className="page-h">
         <div>
           <h1>Référentiel SI</h1>
-          <p className="muted">Source de vérité : chaque objet est saisi une fois, puis réutilisé dans toutes les vues et tous les schémas.</p>
+          <p className="muted">
+            {declarant
+              ? "Les outils utilisés chez Dyneff. Filtrez sur votre direction, complétez les fiches existantes et ajoutez ceux qui manquent : la DSI relit chaque modification."
+              : "Source de vérité : chaque objet est saisi une fois, puis réutilisé dans toutes les vues et tous les schémas."}
+          </p>
         </div>
         <div className="row gap-s">
           {canWrite(type) && canWrite("validate") && (
@@ -82,20 +94,43 @@ export default function Referential({ params }: { params: Record<string, string>
           )}
         </div>
       </div>
-      <div className="typetabs">
-        {ORDER.map((t) => (
+      {questions.length > 0 && (
+        <div className="card mb">
+          <div className="group-t">
+            Questions de la DSI <Badge color="#b45309">{questions.length}</Badge>
+          </div>
+          <ul className="alerts">
+            {questions.map((e) => (
+              <QuestionItem key={e.id} e={e} />
+            ))}
+          </ul>
+        </div>
+      )}
+      {!declarant && <div className="typetabs">
+        {order.map((t) => (
           <button key={t} className={t === type ? "on" : ""} onClick={() => (go("referentiel", { type: t }), setFilters({}))} style={t === type ? { borderColor: TYPES[t].color, color: TYPES[t].color } : undefined}>
             <Icon name={TYPES[t].icon} size={15} />
             {TYPES[t].plural}
             <span className="cnt">{byType(db, t).length}</span>
           </button>
         ))}
-      </div>
+      </div>}
       <div className="toolbar">
         <div className="input-icon">
           <Icon name="Search" size={15} />
           <input placeholder={`Filtrer ${TYPES[type].plural.toLowerCase()}…`} value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
+        {type === "application" && (
+          <select value={dir} onChange={(e) => setDir(e.target.value)} title="Direction propriétaire ou utilisatrice">
+            <option value="">Direction : toutes</option>
+            {dirs.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.name}
+              </option>
+            ))}
+            <option value="__none">Sans direction renseignée</option>
+          </select>
+        )}
         {filterable.map((d) => (
           <select key={d.key} value={filters[d.key] || ""} onChange={(e) => setFilters((f) => ({ ...f, [d.key]: e.target.value }))}>
             <option value="">{d.label} : tous</option>
@@ -138,9 +173,10 @@ export default function Referential({ params }: { params: Record<string, string>
                             {e.name}
                             {e.source === "découverte" && <Badge color="#7c3aed">découvert</Badge>}
                             {isPending(e) && <Badge color="#b45309">à valider</Badge>}
+                            {needsReview(e) && !declarant && <Badge color={e.f.review === "Question" ? "#7c3aed" : "#0e7490"}>{e.f.review === "Question" ? "question posée" : "à revoir"}</Badge>}
                             {e.f.parentSolution && db.entities[e.f.parentSolution] && <span className="muted small"> · module de {db.entities[e.f.parentSolution].name}</span>}
                           </div>
-                          {(e.code || e.f.hostname) && <div className="muted small mono">{e.code || e.f.hostname}</div>}
+                          {((type !== "application" && e.code) || e.f.hostname) && <div className="muted small mono">{type !== "application" && e.code ? e.code : e.f.hostname}</div>}
                         </div>
                       </div>
                     </td>
@@ -169,13 +205,39 @@ export default function Referential({ params }: { params: Record<string, string>
   );
 }
 
-function ImportModal({ type, onClose }: { type: EntityType; onClose: () => void }) {
+function QuestionItem({ e }: { e: Entity }) {
+  const answer = useStore((s) => s.answerQuestion);
+  const notify = useStore((s) => s.notify);
+  const [text, setText] = useState("");
+  return (
+    <li>
+      <Icon name="MessageCircleQuestion" style={{ color: "#7c3aed" }} />
+      <div className="grow stack-s">
+        <div>
+          <button className="link-plain" onClick={() => openEntity(e.id)}>
+            <b>{e.name}</b>
+          </button>
+          <span className="muted small"> · {e.f.dsiQuestionBy || "la DSI"} demande :</span>
+        </div>
+        <div className="quote">{e.f.dsiQuestion}</div>
+        <div className="row gap-s">
+          <input className="grow" placeholder="Votre réponse…" value={text} onChange={(ev) => setText(ev.target.value)} onKeyDown={(ev) => ev.key === "Enter" && text.trim() && (answer(e.id, text.trim()), notify("Réponse envoyée à la DSI"), setText(""))} />
+          <Btn small kind="primary" icon="Send" disabled={!text.trim()} onClick={() => (answer(e.id, text.trim()), notify("Réponse envoyée à la DSI"), setText(""))}>
+            Répondre
+          </Btn>
+        </div>
+      </div>
+    </li>
+  );
+}
+
+export function ImportModal({ type, onClose, sample }: { type: EntityType; onClose: () => void; sample?: string }) {
   const db = useStore((s) => s.db);
   const upsert = useStore((s) => s.upsertEntity);
   const log = useStore((s) => s.log);
   const notify = useStore((s) => s.notify);
   const defs = fieldsFor(type, db.customFields[type]).filter((d) => !["ref", "refs"].includes(d.type));
-  const [text, setText] = useState(type === "application" ? "Nom;Code;Statut;Criticité;Domaine fonctionnel;Hébergement\nGestion des badges;BADGE;En production;Faible;Socle IT;On-premise\nPlanning chauffeurs;PLANCH;En production;Moyenne;Fioul & livraison;SaaS" : "");
+  const [text, setText] = useState(sample ?? (type === "application" ? "Nom;Statut;Criticité;Hébergement\nGestion des badges;En production;Faible;On-premise\nPlanning chauffeurs;En production;Moyenne;SaaS" : ""));
   const parsed = useMemo(() => parseCSV(text), [text]);
   const guess = (h: string) => {
     const n = h.toLowerCase();
@@ -199,7 +261,7 @@ function ImportModal({ type, onClose }: { type: EntityType; onClose: () => void 
         else if (k === "__description") description = row[h];
         else if (k !== "__name") {
           const d = defs.find((x) => x.key === k)!;
-          f[k] = d.type === "number" ? Number(row[h].replace(",", ".")) : d.type === "bool" ? /^(oui|yes|true|1|x)$/i.test(row[h]) : row[h];
+          f[k] = d.type === "number" ? Number(row[h].replace(",", ".")) : d.type === "bool" ? /^(oui|yes|true|1|x)$/i.test(row[h]) : d.type === "multiselect" ? row[h].split(/\s*[|,]\s*/).filter(Boolean) : row[h];
         }
       }
       const existing = Object.values(db.entities).find((e) => e.type === type && ((code && e.code === code) || e.name.toLowerCase() === row[name].toLowerCase()));

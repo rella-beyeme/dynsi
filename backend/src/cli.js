@@ -10,7 +10,7 @@ import { q, pool, migrate } from "./db.js";
 import { hashPassword, generatePassword } from "./auth/password.js";
 
 const EMAIL = /^[^\s@]{1,100}@[^\s@]{1,100}\.[^\s@]{2,20}$/;
-const ROLE_FR = { superadmin: "Super administrateur", admin: "Administrateur", editor: "Contributeur (DSI)", business: "Contributeur métier", declarant: "Déclarant", reader: "Lecteur" };
+const ROLE_FR = { superadmin: "Super administrateur", admin: "Administrateur", editor: "Contributeur (DSI)", infra: "Équipe infrastructure", business: "Contributeur métier", declarant: "Déclarant", reader: "Lecteur" };
 const log = (action, id, label, text) =>
   q("INSERT INTO audit_log (user_id, username, action, target_type, target_id, target_label, detail) VALUES (NULL,'Console serveur',$1,'app_user',$2,$3,$4)", [action, String(id), label, { text }]);
 
@@ -42,10 +42,10 @@ try {
     console.log(`Mot de passe provisoire : ${r.temp}`);
     console.log("À changer à la première connexion. Notez-le maintenant : il ne sera plus affiché.\n");
   } else if (cmd === "comptes-test") {
-    const roles = ["superadmin", "admin", "editor", "business", "declarant", "reader"];
-    console.log("\nComptes de test DynSI (mots de passe affichés une seule fois) :\n");
+    const roles = ["superadmin", "admin", "editor", "infra", "business", "declarant", "reader"];
+    console.log("\nComptes de test DynMapSI (mots de passe affichés une seule fois) :\n");
     for (const role of roles) {
-      const email = `test.${role}@dynsi.local`;
+      const email = `test.${role}@dynmapsi.local`;
       const r = await upsertLocal(email, `Test ${ROLE_FR[role]}`, role, { mustChange: false, isTest: true });
       console.log(`  ${ROLE_FR[role].padEnd(22)} ${email.padEnd(30)} ${r.temp}`);
     }
@@ -66,7 +66,7 @@ try {
   } else {
     console.log(`Commandes :
   superadmin <email> "<Nom>"   crée (ou réinitialise) un super administrateur local
-  comptes-test                 crée un compte de test par rôle (test.<rôle>@dynsi.local)
+  comptes-test                 crée un compte de test par rôle (test.<rôle>@dynmapsi.local)
   reinitialiser <email>        nouveau mot de passe provisoire pour un compte local
   desactiver-tests             désactive tous les comptes de test`);
   }

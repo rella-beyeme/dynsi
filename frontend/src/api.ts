@@ -1,15 +1,17 @@
 // =====================================================================
-// Client de l'API DynSI (mêmes conventions que les autres applications Dyn)
+// Client de l'API DynMapSI (mêmes conventions que les autres applications Dyn)
 // =====================================================================
 export const DEMO = import.meta.env.VITE_DEMO === "true";
 
 export class ApiError extends Error {
   status: number;
   code?: string;
-  constructor(status: number, message: string, code?: string) {
+  data?: any;
+  constructor(status: number, message: string, code?: string, data?: any) {
     super(message);
     this.status = status;
     this.code = code;
+    this.data = data;
   }
 }
 
@@ -17,7 +19,7 @@ async function call(method: string, url: string, body?: unknown) {
   const res = await fetch(url, {
     method,
     credentials: "same-origin",
-    headers: { "Content-Type": "application/json", "X-Requested-With": "DynSI" },
+    headers: { "Content-Type": "application/json", "X-Requested-With": "DynMapSI" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (res.status === 401 && !url.startsWith("/auth/")) {
@@ -26,7 +28,7 @@ async function call(method: string, url: string, body?: unknown) {
   }
   const data = res.headers.get("content-type")?.includes("json") ? await res.json() : null;
   if (res.status === 403 && data?.code === "PASSWORD_CHANGE") window.dispatchEvent(new CustomEvent("dynsi:password"));
-  if (!res.ok) throw new ApiError(res.status, data?.error || `Erreur ${res.status}`, data?.code);
+  if (!res.ok) throw new ApiError(res.status, data?.error || `Erreur ${res.status}`, data?.code, data);
   return data;
 }
 
@@ -43,9 +45,9 @@ export interface Me {
   username: string;
   display_name: string;
   email?: string;
-  role: "superadmin" | "admin" | "editor" | "business" | "declarant" | "reader";
+  role: "superadmin" | "admin" | "editor" | "infra" | "business" | "declarant" | "reader";
   auth_source: "entra" | "ad" | "dev" | "local";
   must_change?: boolean;
 }
 
-export const ROLE_LABEL: Record<Me["role"], string> = { superadmin: "Super administrateur", admin: "Administrateur", editor: "Contributeur (DSI)", business: "Contributeur métier", declarant: "Déclarant", reader: "Lecteur" };
+export const ROLE_LABEL: Record<Me["role"], string> = { superadmin: "Super administrateur", admin: "Administrateur", editor: "Contributeur (DSI)", infra: "Équipe infrastructure", business: "Contributeur métier", declarant: "Déclarant", reader: "Lecteur" };

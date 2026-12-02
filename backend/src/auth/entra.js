@@ -72,6 +72,7 @@ export function mapRole(claims, roles) {
   if (has(roles.superadmin || [])) return "superadmin";
   if (has(roles.admin)) return "admin";
   if (has(roles.editor)) return "editor";
+  if (has(roles.infra || [])) return "infra";
   if (has(roles.business)) return "business";
   if (has(roles.declarant || [])) return "declarant";
   if (has(roles.reader)) return "reader";

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =====================================================================
-# DynSI — première installation (ou relance après modification du .env)
+# DynMapSI — première installation (ou relance après modification du .env)
 #   ./scripts/install.sh
 # =====================================================================
 source "$(dirname "$0")/_lib.sh"
@@ -32,7 +32,7 @@ esac
 [ "${url%/}" = "$url" ] || { err "PUBLIC_URL ne doit pas finir par « / »"; problems=1; }
 entra=0; ldap=0; local=1
 [ "$(envval LOCAL_AUTH)" = "false" ] && local=0
-[ $local = 1 ] && ok "Comptes locaux DynSI activés (e-mail + mot de passe)"
+[ $local = 1 ] && ok "Comptes locaux DynMapSI activés (e-mail + mot de passe)"
 [ -n "$(envval ENTRA_TENANT_ID)" ] && [ -n "$(envval ENTRA_CLIENT_ID)" ] && [ -n "$(envval ENTRA_CLIENT_SECRET)" ] && entra=1
 [ -n "$(envval LDAP_URL)" ] && [ -n "$(envval LDAP_BASE_DN)" ] && ldap=1
 [ $entra = 1 ] && ok "Connexion Microsoft Entra ID configurée"

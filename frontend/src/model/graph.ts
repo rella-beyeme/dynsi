@@ -138,6 +138,56 @@ export function computeImpact(db: DB, focusId: string, maxDepth = 6): ImpactResu
 }
 
 // ---------------------------------------------------------------------
+// « De quoi dépend-il ? » : le chemin inverse de l'impact.
+// Direct = ce dont l'élément a besoin lui-même ; indirect = ce dont ces
+// éléments ont besoin à leur tour (ex. la Comptabilité utilise Anael,
+// alimenté par Gescom : elle dépend indirectement de Gescom).
+// Pour une direction ou une équipe, le point de départ est l'ensemble des
+// solutions qu'elle possède ou utilise.
+// ---------------------------------------------------------------------
+export function computeUpstream(db: DB, focusId: string, maxDepth = 6): ImpactResult["impacted"] {
+  const fwd = new Map<string, [string, string][]>(); // dépendant → [dépendance, motif]
+  for (const [a, b, m] of needsEdges(db)) {
+    if (!fwd.has(a)) fwd.set(a, []);
+    fwd.get(a)!.push([b, m]);
+  }
+  const out = new Map<string, { level: number; via?: string; reason?: string }>();
+  out.set(focusId, { level: 0 });
+  let frontier = [focusId];
+  const focus = db.entities[focusId];
+  if (focus?.type === "actor") {
+    const inside = (actorId?: string) => {
+      let a = actorId ? db.entities[actorId] : undefined;
+      for (let g = 0; a && g < 8; g++) {
+        if (a.id === focusId) return true;
+        a = a.f.parent ? db.entities[a.f.parent] : undefined;
+      }
+      return false;
+    };
+    frontier = [];
+    for (const s of Object.values(db.entities)) {
+      if (s.type !== "application" || s.f.status === "Décommissionnée") continue;
+      const owner = inside(s.f.ownerService);
+      if (owner || (s.f.userServices || []).some(inside)) {
+        out.set(s.id, { level: 1, via: focusId, reason: owner ? "propriétaire" : "utilise" });
+        frontier.push(s.id);
+      }
+    }
+  }
+  for (let lvl = out.size > 1 ? 2 : 1; lvl <= maxDepth && frontier.length; lvl++) {
+    const next: string[] = [];
+    for (const id of frontier)
+      for (const [dep, motif] of fwd.get(id) || [])
+        if (!out.has(dep) && db.entities[dep]) {
+          out.set(dep, { level: lvl, via: id, reason: motif });
+          next.push(dep);
+        }
+    frontier = next;
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------
 // Construction des vues
 // ---------------------------------------------------------------------
 export interface ViewParams {
@@ -223,6 +273,19 @@ export function buildView(db: DB, p: ViewParams): GView {
     }
   }
 
+  if (p.mode === "dependances" && p.focusId && db.entities[p.focusId]) {
+    const up = computeUpstream(db, p.focusId, p.depth || 6);
+    for (const [id, v] of up) {
+      const e = db.entities[id];
+      if (!layerSet.has(e.type) && id !== p.focusId) continue;
+      ids.add(id);
+      levels.set(id, v.level);
+    }
+    for (const [id, v] of up)
+      if (v.via && ids.has(id) && ids.has(v.via))
+        shown.push({ id: `dep-${id}`, from: v.via, to: id, kind: (v.level <= 1 || db.entities[v.via]?.type === "actor") ? "dep-direct" : "dep-indirect", label: v.reason, highlight: v.level <= 1, dashed: v.level > 1 && db.entities[v.via]?.type !== "actor" });
+  }
+
   if (p.mode === "impact" && p.focusId && db.entities[p.focusId]) {
     const res = computeImpact(db, p.focusId, p.depth || 6);
     for (const [id, v] of res.impacted) {
@@ -237,7 +300,7 @@ export function buildView(db: DB, p: ViewParams): GView {
         levels.set(a.actor.id, 99);
       }
     for (const [id, v] of res.impacted) {
-      if (v.via && ids.has(id) && ids.has(v.via)) shown.push({ id: `imp-${id}`, from: v.via, to: id, kind: "impact", label: v.reason, highlight: true });
+      if (v.via && ids.has(id) && ids.has(v.via)) shown.push({ id: `imp-${id}`, from: v.via, to: id, kind: v.level <= 1 ? "impact" : "impact-indirect", label: v.reason, highlight: v.level <= 1, dashed: v.level > 1 });
     }
     for (const a of res.actors) if (ids.has(a.actor.id) && ids.has(a.on.id)) shown.push({ id: `ia-${a.actor.id}-${a.on.id}`, from: a.on.id, to: a.actor.id, kind: "notify", label: a.role, dashed: true });
   }

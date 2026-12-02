@@ -1,4 +1,4 @@
-# DynSI — PostgreSQL 16 · API Node.js · front React servi par nginx
+# DynMapSI — PostgreSQL 16 · API Node.js · front React servi par nginx
 # Lancement : docker compose up -d --build   (voir DEPLOIEMENT.md)
 name: dynsi
 

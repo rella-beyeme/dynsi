@@ -11,7 +11,7 @@ import { go } from "../ui/nav";
 // et de quoi dépendons-nous sans porte de sortie ?
 // =====================================================================
 
-const DEP = ["Faible", "Moyenne", "Forte"] as const;
+const DEP = ["Faible", "Moyenne", "Élevée", "Vitale"] as const;
 const EXIT = ["Simple", "Moyenne", "Difficile", "Aucune alternative"] as const;
 const exitBucket = (f: Record<string, any>) => {
   const d = bestExit(f).difficulty;
@@ -47,7 +47,7 @@ export default function Costs() {
       const r = realUsers(a.f) || 0;
       return s + (total ? (monthlyCost(a.f) * (total - r)) / total : 0);
     }, 0);
-    const trapped = sols.filter((a) => a.f.dependency === "Forte" && !activeAlternatives(a.f).length);
+    const trapped = sols.filter((a) => (a.f.criticality === "Vitale" || a.f.criticality === "Élevée") && !activeAlternatives(a.f).length);
     const ranked = [...sols].sort((x, y) => riskScore(y.f) - riskScore(x.f));
     const avgComp = sols.length ? Math.round(sols.reduce((s, a) => s + completeness(a.f).score, 0) / sols.length) : 0;
     return { annual, outsideDsi, outsideCost, deadlines, soon, under, unused, trapped, ranked, avgComp };
@@ -56,7 +56,7 @@ export default function Costs() {
   const matrix = useMemo(() => {
     const m = new Map<string, Entity[]>();
     for (const a of sols) {
-      const key = `${a.f.dependency || "?"}|${exitBucket(a.f)}`;
+      const key = `${a.f.criticality || "?"}|${exitBucket(a.f)}`;
       if (!m.has(key)) m.set(key, []);
       m.get(key)!.push(a);
     }
@@ -101,13 +101,13 @@ export default function Costs() {
         <Stat label="Hors DSI" value={euro(k.outsideCost / 12)} sub={`par mois · ${k.outsideDsi.length} solutions payées ou gérées par les services`} icon="Euro" tone={k.outsideDsi.length ? "#d97706" : undefined} />
         <Stat label="Préavis dans moins de 6 mois" value={k.soon.length} sub="contrats à dénoncer ou renégocier" icon="CalendarX" tone={k.soon.length ? "#EF3125" : undefined} />
         <Stat label="Licences sous-utilisées" value={k.under.length} sub={`≈ ${euro(k.unused)} / mois de licences sans utilisateur`} icon="Gauge" tone={k.under.length ? "#d97706" : undefined} />
-        <Stat label="Critiques sans alternative" value={k.trapped.length} sub="dépendance forte, aucune solution de rechange" icon="TriangleAlert" tone={k.trapped.length ? "#EF3125" : undefined} />
+        <Stat label="Critiques sans alternative" value={k.trapped.length} sub="criticité vitale ou élevée, aucune solution de rechange" icon="TriangleAlert" tone={k.trapped.length ? "#EF3125" : undefined} />
         <Stat label="Fiches complètes" value={`${k.avgComp} %`} sub={<Bar value={k.avgComp} color={k.avgComp >= 75 ? "#018752" : "#d97706"} />} icon="ListChecks" />
       </div>
 
       <div className="grid-2">
-        <Card title="Dépendance et difficulté de sortie">
-          <p className="muted small">Chaque case compte les solutions. En haut à droite : on en dépend fortement et on ne sait pas en sortir. Cliquez une case pour voir les solutions.</p>
+        <Card title="Criticité et difficulté de sortie">
+          <p className="muted small">Chaque case compte les solutions. En haut à droite : l'outil est critique et on ne sait pas en sortir. Cliquez une case pour voir les solutions.</p>
           <div className="dep-matrix">
             <div />
             {EXIT.map((x) => (
@@ -115,11 +115,11 @@ export default function Costs() {
             ))}
             {[...DEP].reverse().map((d) => (
               <React.Fragment key={d}>
-                <div className="dm-r">Dépendance {d.toLowerCase()}</div>
+                <div className="dm-r">Criticité {d.toLowerCase()}</div>
                 {EXIT.map((x) => {
                   const key = `${d}|${x}`;
                   const n = matrix.get(key)?.length || 0;
-                  const sev = (DEP.indexOf(d) + EXIT.indexOf(x)) / 5;
+                  const sev = (DEP.indexOf(d) + EXIT.indexOf(x)) / 6;
                   return (
                     <button key={key} className={`dm-c ${cell === key ? "on" : ""}`} disabled={!n} onClick={() => setCell(cell === key ? undefined : key)} style={{ background: n ? `rgba(239,49,37,${0.08 + sev * 0.55})` : undefined, color: n && sev > 0.6 ? "#fff" : undefined }}>
                       {n || ""}
@@ -129,7 +129,7 @@ export default function Costs() {
               </React.Fragment>
             ))}
           </div>
-          {unknown > 0 && <p className="muted small mt-s">{unknown} solution(s) sans niveau de dépendance renseigné ne figurent pas dans la grille.</p>}
+          {unknown > 0 && <p className="muted small mt-s">{unknown} solution(s) sans criticité renseignée ne figurent pas dans la grille.</p>}
           {cell && (
             <div className="row wrap gap-s mt-s">
               {cellList.map((a) => (
@@ -192,7 +192,7 @@ export default function Costs() {
 
       <div className="grid-2">
         <Card title="Solutions les plus risquées (dépendance)">
-          <p className="muted small">Score sur 100 : dépendance, monopole, alternatives, reprise, PRA, sauvegarde, réversibilité, pérennité de l'éditeur et gestion hors DSI.</p>
+          <p className="muted small">Score sur 100 : criticité, monopole, alternatives, reprise, PRA, sauvegarde, réversibilité, pérennité de l'éditeur et gestion hors DSI.</p>
           <table className="tbl compact">
             <thead>
               <tr>

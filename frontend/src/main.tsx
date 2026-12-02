@@ -33,7 +33,7 @@ function Root() {
       window.removeEventListener("dynsi:password", pw);
     };
   }, []);
-  if (state === "loading") return <div className="loading">Chargement de DynSI…</div>;
+  if (state === "loading") return <div className="loading">Chargement de DynMapSI…</div>;
   if (state === "error") return <div className="loading">Service indisponible. <button className="linkbtn" onClick={start}>Réessayer</button></div>;
   if (state === "login") return <Login onLogged={(pwd) => (setTyped(pwd || ""), start())} />;
   if (state === "password") return <ChangePassword current={typed} onDone={() => (setTyped(""), start())} onCancel={() => api.post("/auth/logout").finally(() => setState("login"))} />;

@@ -1,5 +1,5 @@
 // =====================================================================
-// DynSI — modèle de données
+// DynMapSI — modèle de données
 // ---------------------------------------------------------------------
 // Principe repris de DynDraw (agent.md) : le dessin n'est JAMAIS la
 // base de données. Les objets du SI vivent ici ; les schémas (Studio)
@@ -17,7 +17,10 @@ export type EntityType =
   | "actor"
   | "site"
   | "vendor"
-  | "risk";
+  | "risk"
+  | "device"
+  | "profile"
+  | "arrival";
 
 export interface Entity {
   id: string;
@@ -79,7 +82,14 @@ export interface FieldDef {
   required?: boolean;
   /** Affiché seulement si la condition sur un autre champ est vraie */
   showIf?: { key: string; in: string[] };
+  /** Tenu par l'application : ni saisi ni affiché dans la fiche */
+  hidden?: boolean;
+  /** Réservé à la DSI : masqué pour les déclarants */
+  dsiOnly?: boolean;
 }
+
+export const ALT_STATUSES = ["Analysée", "Envisagée", "À prioriser", "En cours de déploiement", "Déployée"] as const;
+export type AltStatus = (typeof ALT_STATUSES)[number];
 
 export interface Alternative {
   name: string;
@@ -93,7 +103,7 @@ export interface Alternative {
   training?: string;
   pros?: string;
   cons?: string;
-  status?: "À étudier" | "Retenue" | "Écartée";
+  status?: AltStatus;
 }
 
 export interface Framework {
@@ -188,6 +198,10 @@ export interface Diagram {
   updatedAt: string;
   updatedBy: string;
   revisions: DiagramRevision[];
+  /** Propriétaire (identifiant) : un brouillon n'est visible que de lui */
+  owner?: string;
+  /** Publié : visible de tous. Non publié : brouillon personnel. */
+  published?: boolean;
   /** Vue générée en attente de conversion en éléments Excalidraw (ouverture dans le Studio) */
   pendingSkeleton?: any[];
 }
@@ -204,7 +218,7 @@ export interface SavedView {
   createdAt: string;
 }
 
-export type MapMode = "ecosysteme" | "urbanisation" | "flux" | "impact";
+export type MapMode = "ecosysteme" | "urbanisation" | "flux" | "impact" | "dependances";
 
 export interface AuditEntry {
   id: string;
@@ -232,6 +246,8 @@ export interface DB {
   audit: AuditEntry[];
   customFields: Partial<Record<EntityType, FieldDef[]>>;
   currentUser: string;
+  /** Serveur : un serveur IA est configuré pour la veille du marché */
+  ai?: boolean;
   /** Mode démonstration : rôle simulé de l'utilisateur courant */
-  demoRole?: "admin" | "editor" | "business" | "declarant" | "reader";
+  demoRole?: "admin" | "editor" | "infra" | "business" | "declarant" | "reader";
 }

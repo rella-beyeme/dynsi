@@ -1,4 +1,5 @@
-import { completeness, euro, monthlyCost } from "../model/solution";
+import { completeness, directionOf, euro, isolatedCritical, monthlyCost, solTypeLabel } from "../model/solution";
+import { fieldsFor } from "../model/schema";
 import React, { useMemo } from "react";
 import { byType, useStore } from "../model/store";
 import type { DB, Entity } from "../model/types";
@@ -24,7 +25,9 @@ export default function Dashboard() {
   const role = useStore((s) => s.role);
   const username = useStore((s) => s.username);
   const validate = useStore((s) => s.validateEntity);
+  const reviewEntity = useStore((s) => s.reviewEntity);
   const [showAllDecl, setShowAllDecl] = React.useState(false);
+  const reviews = Object.values(db.entities).filter((e) => e.type === "application" && e.f.review).sort((a, b) => String(b.f.reviewAt).localeCompare(String(a.f.reviewAt)));
   const declared = Object.values(db.entities).filter((e) => e.type === "application" && e.f.validation === "À valider");
   const mine = role() === "declarant" ? declared.filter((e) => e.f.declaredBy === username()) : [];
   const k = useMemo(() => {
@@ -45,23 +48,34 @@ export default function Dashboard() {
     const orphanApps = apps.filter((a) => !a.f.ownerService);
     const vendors = byType(db, "vendor");
     const weakVendors = vendors.filter((v) => (v.f.criticality === "Élevée" || v.f.criticality === "Vitale") && (vendorScore(db, v.id) ?? 0) < 60);
-    return { apps, prod, flows, unq, clear, infra, eos, risks, high, nisA, conf, pending, completeness, orphanApps, vendors, weakVendors };
+    const isolated = apps.map((a) => [a, isolatedCritical(a)] as const).filter(([, why]) => why.length);
+    const incomplete = apps.filter((a) => a.f.status !== "Décommissionnée" && appCompleteness(db, a).score < 50).sort((x, y) => appCompleteness(db, x).score - appCompleteness(db, y).score);
+    return { apps, prod, flows, unq, clear, infra, eos, risks, high, nisA, conf, pending, completeness, orphanApps, vendors, weakVendors, isolated, incomplete };
   }, [db]);
 
   const domains = useMemo(() => {
     const m = new Map<string, number>();
-    for (const a of k.apps) m.set(a.f.domain || "Non classé", (m.get(a.f.domain || "Non classé") || 0) + 1);
+    for (const a of k.apps) {
+      const d = directionOf(db, a.f.ownerService);
+      const n = d?.f.kind === "Direction" ? d.name : "Direction non renseignée";
+      m.set(n, (m.get(n) || 0) + 1);
+    }
     return [...m.entries()].sort((a, b) => b[1] - a[1]);
-  }, [k.apps]);
+  }, [db, k.apps]);
   const maxDom = Math.max(...domains.map((d) => d[1]), 1);
   const nisPct = k.nisA.length ? Math.round((k.conf / k.nisA.length) * 100) : 0;
 
   const alerts: { icon: string; tone: string; text: React.ReactNode; e?: Entity; action?: () => void }[] = [
+    ...k.isolated.map(([a, why]) => ({ icon: "TriangleAlert", tone: "#EF3125", text: <>Outil critique isolé ({a.f.criticality?.toLowerCase()}) : {why.join(", ")}</>, e: a })),
     ...k.eos.map((i) => ({ icon: "CalendarX", tone: "#EF3125", text: <>Hors support éditeur depuis le {fmtDate(i.f.eos)}</>, e: i })),
     ...k.clear.map((f) => ({ icon: "LockOpen", tone: "#EF3125", text: <>Flux non chiffré{(f.f.data || []).some((d: string) => db.entities[d]?.f.personal) ? " transportant des données personnelles" : ""}</>, e: f })),
     ...k.high.map((r) => ({ icon: "ShieldAlert", tone: "#d97706", text: <>Risque élevé (score {riskScore(r.f)}), résiduel {r.f.residual}</>, e: r })),
     ...k.orphanApps.map((a) => ({ icon: "UserX", tone: "#d97706", text: <>Aucun propriétaire désigné</>, e: a })),
     ...k.weakVendors.map((v) => ({ icon: "Handshake", tone: "#d97706", text: <>Fournisseur critique, score sécurité {vendorScore(db, v.id) ?? "non évalué"} %</>, e: v })),
+    ...k.incomplete.map((a) => {
+      const c = appCompleteness(db, a);
+      return { icon: "ListChecks", tone: "#d97706", text: <>Fiche complète à {c.score} % : manque {c.missing.slice(0, 3).join(", ")}{c.missing.length > 3 ? "…" : ""}</>, e: a };
+    }),
   ];
 
   return (
@@ -93,7 +107,7 @@ export default function Dashboard() {
                 <div className="grow">
                   <EntityLink e={e} />
                   <div className="muted small">
-                    {e.f.solutionType || "Type non précisé"} · déclarée par {e.f.declaredByName || e.f.declaredBy || "?"}
+                    {solTypeLabel(e.f) || "Type non précisé"} · déclarée par {e.f.declaredByName || e.f.declaredBy || "?"}
                     {e.f.ownerService && db.entities[e.f.ownerService] ? ` · ${db.entities[e.f.ownerService].name}` : ""}
                   </div>
                 </div>
@@ -108,6 +122,31 @@ export default function Dashboard() {
               {showAllDecl ? "Réduire" : `Voir les ${declared.length - 6} autres`}
             </button>
           )}
+        </Card>
+      )}
+      {canWrite("validate") && reviews.length > 0 && (
+        <Card title={<>Modifications des déclarants à relire <Badge color="#0e7490">{reviews.length}</Badge></>} className="mb">
+          <p className="muted small">Les déclarants modifient les fiches existantes : la modification s'applique tout de suite et passe au journal. Relisez-la, ou posez une question au déclarant.</p>
+          <ul className="alerts">
+            {reviews.slice(0, 8).map((e) => (
+              <li key={e.id}>
+                <Icon name={e.f.review === "Question" ? "MessageCircleQuestion" : "Eye"} style={{ color: e.f.review === "Question" ? "#7c3aed" : "#0e7490" }} />
+                <div className="grow">
+                  <EntityLink e={e} />
+                  <div className="muted small">
+                    {e.f.review === "Question" ? (e.f.dsiAnswer ? "réponse reçue · " : "question en attente de réponse · ") : ""}
+                    {e.f.reviewByName || e.f.reviewBy} le {fmtDate(e.f.reviewAt, true)}
+                    {e.f.reviewFields?.length ? ` · ${e.f.reviewFields.slice(0, 4).map((x: string) => fieldsFor("application").find((d) => d.key === x)?.label || x).join(", ")}` : ""}
+                  </div>
+                </div>
+                {e.f.review !== "Question" && (
+                  <button className="btn btn-sm" onClick={() => reviewEntity(e.id, "done")}>
+                    Revue
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
         </Card>
       )}
       {role() === "declarant" && (
@@ -131,13 +170,14 @@ export default function Dashboard() {
         <Stat label="Flux à qualifier" value={k.unq.length} sub={`${k.flows.length} flux · ${k.clear.length} non chiffré(s)`} icon="ArrowLeftRight" tone={k.unq.length ? "#d97706" : undefined} onClick={() => go("referentiel", { type: "flow" })} />
         <Stat label="Conformité NIS 2" value={`${nisPct} %`} sub={`${k.nisA.length} évaluations réalisées`} icon="ShieldCheck" tone={nisPct < 60 ? "#EF3125" : "#018752"} onClick={() => go("conformite")} />
         <Stat label="Risques élevés" value={k.high.length} sub={`${k.risks.length} risques au registre`} icon="ShieldAlert" tone={k.high.length ? "#EF3125" : undefined} onClick={() => go("risques")} />
+        <Stat label="Outils critiques isolés" value={k.isolated.length} sub="vitaux ou élevés, sans rechange ni relais technique" icon="TriangleAlert" tone={k.isolated.length ? "#EF3125" : undefined} onClick={() => go("referentiel", { type: "application" })} />
         <Stat label="Systèmes hors support" value={k.eos.length} sub={`${k.infra.length} composants d'infrastructure`} icon="CalendarX" tone={k.eos.length ? "#EF3125" : undefined} onClick={() => go("referentiel", { type: "infra" })} />
       </div>
 
       <div className="grid-2">
         <Card title={<>Points d'attention <Badge color="#EF3125">{alerts.length}</Badge></>}>
           <ul className="alerts">
-            {alerts.slice(0, 12).map((a, i) => (
+            {alerts.slice(0, 15).map((a, i) => (
               <li key={i}>
                 <Icon name={a.icon} style={{ color: a.tone }} />
                 <div className="grow">
@@ -165,7 +205,7 @@ export default function Dashboard() {
               ))}
             </div>
           </Card>
-          <Card title="Solutions par domaine">
+          <Card title="Solutions par direction propriétaire">
             <div className="hbars">
               {domains.map(([d, n]) => (
                 <div key={d} className="hbar">

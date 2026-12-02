@@ -74,7 +74,7 @@ export function buildStarter(): DB {
     domain: "Sécurité",
     managedBy: "DSI",
     ownerService: T("Exploitation"),
-    businessPurpose: "Connexion unique (SSO) aux applications Microsoft et internes (DynProject, DynSI…).",
+    businessPurpose: "Connexion unique (SSO) aux applications Microsoft et internes (DynProject, DynMapSI…).",
   });
   S("app-ad", "Active Directory", {
     solutionType: "Plateforme / middleware",
@@ -113,7 +113,7 @@ export function buildStarter(): DB {
     takeover: "Interne",
     businessPurpose: "Suivi des projets.",
   });
-  S("app-dynsi", "DynSI", {
+  S("app-dynsi", "DynMapSI", {
     solutionType: "Développement interne",
     hosting: "On-premise",
     domain: "Socle IT",
@@ -147,7 +147,7 @@ export function buildStarter(): DB {
   F("app-fn-reporting", "Reporting et tableaux de bord (outil à identifier)", T("Contrôle de gestion"), [T("Contrôle de gestion"), D("Direction générale")], "Data & BI", "Tableaux de bord de pilotage.");
 
   // ---------------- Infrastructure connue ----------------
-  E("inf-vm-dynproject", "infra", "VM dynproject", { kind: "Machine virtuelle", env: "Production", status: "En service" }, "Héberge les applications internes (DynProject, DynSI…) derrière le proxy Caddy.");
+  E("inf-vm-dynproject", "infra", "VM dynproject", { kind: "Machine virtuelle", env: "Production", status: "En service" }, "Héberge les applications internes (DynProject, DynMapSI…) derrière le proxy Caddy.");
   for (const a of ["app-dynproject", "app-dynsi", "app-dynia"]) R("hosted_on", a, "inf-vm-dynproject");
   for (const a of ["app-dynproject", "app-dynsi"]) (R("depends_on", a, "app-entra"), R("depends_on", a, "app-ad"));
 
