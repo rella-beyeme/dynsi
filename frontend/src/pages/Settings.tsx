@@ -5,6 +5,8 @@ import { FIELDS, TYPES } from "../model/schema";
 import { Badge, Btn, Card, Icon, fmtDate } from "../ui/kit";
 import { DEMO, ROLE_LABEL, api } from "../api";
 import { useEffect } from "react";
+import { PRESETS, SCOPE_DEFS, mergeScopes, presetOf, scopesText, type Level, type ScopeKey, type Scopes } from "../model/scopes";
+import CatalogEditor from "./CatalogEditor";
 
 const FT: { v: FieldType; l: string }[] = [
   { v: "text", l: "Texte" },
@@ -34,7 +36,7 @@ export default function Settings() {
   const loadJson = (text: string) => {
     try {
       const d = JSON.parse(text);
-      if (d.version !== 4 || !d.entities) throw new Error();
+      if (![4, 5].includes(d.version) || !d.entities) throw new Error();
       importDB(d);
       setJsonBox(null);
       setPaste("");
@@ -65,6 +67,9 @@ export default function Settings() {
           <h1>Paramètres</h1>
           <p className="muted">Modèle de données, utilisateurs et sauvegarde.</p>
         </div>
+      </div>
+      <div className="mb">
+        <CatalogEditor isAdmin={isAdmin} />
       </div>
       <div className="grid-2">
         <Card title="Champs personnalisés">
@@ -242,12 +247,73 @@ export default function Settings() {
   );
 }
 
+/** Périmètres d'un déclarant : modèle d'un clic, puis réglage fin périmètre par périmètre. */
+function ScopeEditor({ value, onChange, fromGroups }: { value: Scopes; onChange: (s: Scopes) => void; fromGroups?: Scopes }) {
+  const preset = presetOf(value);
+  const set = (k: ScopeKey, v: string) => {
+    const next = { ...value };
+    if (v) next[k] = v as Level;
+    else delete next[k];
+    onChange(next);
+  };
+  return (
+    <div className="scope-ed">
+      <div className="row gap-s wrap">
+        <span className="small muted">Modèle :</span>
+        {PRESETS.map((p) => (
+          <button key={p.key} type="button" className={`btn btn-sm ${preset?.key === p.key ? "btn-primary" : ""}`} onClick={() => onChange({ ...p.scopes })}>
+            {p.label}
+          </button>
+        ))}
+        {!preset && <Badge color="#64748b">sur mesure</Badge>}
+      </div>
+      <table className="tbl compact mt-s">
+        <tbody>
+          {SCOPE_DEFS.map((d) => {
+            const fixed = d.key === "solutions";
+            const cur = fixed ? "write" : value[d.key] || "";
+            const grp = fromGroups?.[d.key];
+            return (
+              <tr key={d.key}>
+                <td style={{ width: 170 }}>
+                  <b>{d.label}</b>
+                </td>
+                <td style={{ width: 300 }}>
+                  <div className="seg">
+                    {[
+                      ["", "Aucun accès"],
+                      ["read", "Consulter"],
+                      ["write", "Ajouter et modifier"],
+                    ].map(([v, l]) => (
+                      <button key={v} type="button" disabled={fixed} className={cur === v ? "on" : ""} onClick={() => set(d.key, v)}>
+                        {l}
+                      </button>
+                    ))}
+                  </div>
+                </td>
+                <td className="small muted">
+                  {cur === "write" ? d.write : cur === "read" ? d.read : fixed ? d.write : "—"}
+                  {grp && <div style={{ color: "#0e7490" }}>Donné aussi par son groupe : {grp === "write" ? "ajouter et modifier" : "consulter"}</div>}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <p className="muted small">
+        Les modifications d'un déclarant sur les solutions sont relues par la DSI. Celles des autres périmètres s'appliquent directement ; toutes passent au journal. Les coûts et les contrats restent réservés à la DSI.
+      </p>
+    </div>
+  );
+}
+
 function UsersAdmin() {
   const me = useStore((s) => s.me);
   const notify = useStore((s) => s.notify);
   const [rows, setRows] = useState<any[]>([]);
   const [filter, setFilter] = useState("");
-  const [form, setForm] = useState<{ email: string; display_name: string; role: string; is_test: boolean } | null>(null);
+  const [form, setForm] = useState<{ email: string; display_name: string; role: string; is_test: boolean; scopes: Scopes } | null>(null);
+  const [editScopes, setEditScopes] = useState<{ id: number; scopes: Scopes } | null>(null);
   const [secret, setSecret] = useState<{ who: string; email: string; password: string } | null>(null);
   const [armed, setArmed] = useState<number | null>(null);
   const isSuper = me?.role === "superadmin";
@@ -296,7 +362,7 @@ function UsersAdmin() {
     <Card
       title="Utilisateurs & droits"
       actions={
-        <button className="btn btn-sm btn-primary" onClick={() => (setForm({ email: "", display_name: "", role: "reader", is_test: false }), setSecret(null))}>
+        <button className="btn btn-sm btn-primary" onClick={() => (setForm({ email: "", display_name: "", role: "declarant", is_test: false, scopes: { solutions: "write" } }), setSecret(null))}>
           <Icon name="UserPlus" size={14} /> Créer un compte
         </button>
       }
@@ -349,6 +415,12 @@ function UsersAdmin() {
               </select>
             </label>
           </div>
+          {form.role === "declarant" && (
+            <div className="mt-s">
+              <div className="group-t">Ce que ce déclarant peut faire</div>
+              <ScopeEditor value={form.scopes} onChange={(scopes) => setForm({ ...form, scopes })} />
+            </div>
+          )}
           <label className="row gap-s small mt-s">
             <input type="checkbox" checked={form.is_test} onChange={(e) => setForm({ ...form, is_test: e.target.checked })} /> Compte de test (repérable et désactivable en bloc)
           </label>
@@ -368,6 +440,7 @@ function UsersAdmin() {
             <th>Utilisateur</th>
             <th>Connexion</th>
             <th>Rôle</th>
+            <th>Périmètres</th>
             <th>Figé</th>
             <th>Actif</th>
             <th>Dernière connexion</th>
@@ -379,7 +452,8 @@ function UsersAdmin() {
             const self = u.id === me?.id;
             const locked = self || !manageable(u.role);
             return (
-              <tr key={u.id} style={{ opacity: u.active ? 1 : 0.5 }}>
+              <React.Fragment key={u.id}>
+              <tr style={{ opacity: u.active ? 1 : 0.5 }}>
                 <td>
                   <b>{u.display_name || u.username}</b> {u.is_test && <Badge color="#7c3aed">test</Badge>} {u.locked && <Badge color="#EF3125">verrouillé</Badge>}{" "}
                   {u.must_change_password && <Badge color="#b45309">mot de passe provisoire</Badge>}
@@ -394,6 +468,21 @@ function UsersAdmin() {
                       </option>
                     ))}
                   </select>
+                </td>
+                <td className="small" style={{ maxWidth: 260 }}>
+                  {u.role === "declarant" ? (
+                    <>
+                      {presetOf(u.effective_scopes || {})?.label && <Badge color="#0e7490">{presetOf(u.effective_scopes || {})!.label}</Badge>}{" "}
+                      <span className="muted">{scopesText(u.effective_scopes || { solutions: "write" })}</span>{" "}
+                      {!locked && (
+                        <button className="link" onClick={() => setEditScopes(editScopes?.id === u.id ? null : { id: u.id, scopes: mergeScopes({ solutions: "write" }, u.scopes) })}>
+                          {editScopes?.id === u.id ? "fermer" : "modifier"}
+                        </button>
+                      )}
+                    </>
+                  ) : (
+                    <span className="muted">selon le rôle</span>
+                  )}
                 </td>
                 <td>
                   <input type="checkbox" checked={u.role_locked} disabled={locked || u.auth_source === "local"} onChange={(e) => update(u, { role_locked: e.target.checked })} />
@@ -410,6 +499,20 @@ function UsersAdmin() {
                   )}
                 </td>
               </tr>
+              {editScopes?.id === u.id && (
+                <tr className="scope-row">
+                  <td colSpan={8}>
+                    <ScopeEditor value={editScopes.scopes} fromGroups={u.scopes_groups} onChange={(scopes) => setEditScopes({ id: u.id, scopes })} />
+                    <div className="row gap-s mt-s">
+                      <Btn kind="primary" icon="Check" onClick={() => (update(u, { scopes: editScopes.scopes }), setEditScopes(null))}>
+                        Enregistrer les périmètres de {u.display_name || u.username}
+                      </Btn>
+                      <Btn onClick={() => setEditScopes(null)}>Annuler</Btn>
+                    </div>
+                  </td>
+                </tr>
+              )}
+              </React.Fragment>
             );
           })}
         </tbody>

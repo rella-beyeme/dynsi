@@ -4,7 +4,7 @@
 // =====================================================================
 import { Client } from "ldapts";
 import { config } from "../config.js";
-import { mapRole } from "./entra.js";
+import { mapPresets, mapRole } from "./entra.js";
 
 const esc = (s) => String(s).replace(/[\\*()\0]/g, (c) => "\\" + c.charCodeAt(0).toString(16).padStart(2, "0"));
 const newClient = () =>
@@ -54,7 +54,7 @@ export async function authenticate(login, password) {
     }
 
     // Groupes (y compris imbriqués) parmi ceux configurés
-    const wanted = Object.values(config.ldap.groups).flat();
+    const wanted = [...Object.values(config.ldap.groups), ...Object.values(config.ldap.presets || {})].flat();
     const memberOf = [];
     for (const g of wanted) {
       const r = await svc.search(g, { scope: "base", filter: `(member:1.2.840.113556.1.4.1941:=${esc(u.dn)})`, attributes: ["dn"] }).catch(() => ({ searchEntries: [] }));
@@ -70,6 +70,7 @@ export async function authenticate(login, password) {
       displayName: String(u.displayName || sAM),
       email: u.mail ? String(u.mail) : null,
       role: mapRole(lower, roles),
+      presets: mapPresets(lower, Object.fromEntries(Object.entries(config.ldap.presets || {}).map(([k, v]) => [k, v.map((x) => x.toLowerCase())]))),
     };
   } finally {
     await svc.unbind().catch(() => {});

@@ -576,3 +576,71 @@ fieldset{min-width:0}.form-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.f
 .tasks li > label { display: flex; flex-direction: row; align-items: center; gap: 10px; text-align: left; font-size: 14px; margin: 0; flex: 1 1 260px; }
 .tasks li > label input[type="checkbox"] { width: auto; margin: 0; flex: none; }
 .tasks li > span.row select { max-width: 280px; }
+.decl-dir { min-width: 280px; }
+.decl-tips { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
+.decl-tips > div { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: 10px; background: #f8fafc; }
+.decl-tips > div > svg { color: #EF3125; }
+.decl-tips span { font-size: 13px; color: var(--mute); }
+.scope-ed .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.scope-ed .seg button { border: 0; background: #fff; padding: 4px 10px; font-size: 12.5px; cursor: pointer; border-right: 1px solid var(--line); }
+.scope-ed .seg button:last-child { border-right: 0; }
+.scope-ed .seg button.on { background: #EF3125; color: #fff; }
+.scope-ed .seg button:disabled { cursor: default; }
+.scope-ed .seg button:disabled.on { background: #94a3b8; }
+.scope-row > td { background: #f8fafc; }
+.decl-access { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.decl-access > div { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; }
+.scope-ed .seg { flex-wrap: nowrap; white-space: nowrap; }
+.scope-ed table td:nth-child(2) { width: auto !important; }
+
+/* ---------- Nouveau matériel (formulaire guidé) */
+.lbl-t { font-size: 12.5px; font-weight: 600; color: var(--ink-2); margin-bottom: 6px; }
+.dv-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
+.dv-tile { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 14px 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; font-weight: 550; font-size: 13px; color: var(--ink-2); transition: 0.12s; }
+.dv-tile:hover { border-color: #cbd5e1; background: #fafbfc; }
+.dv-tile.on { border: 2px solid var(--brand); color: var(--brand); background: var(--brand-50); padding: 13px 7px 11px; }
+.dv-more { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
+.dv-more .link-plain { display: inline-flex; align-items: center; gap: 4px; font-weight: 550; font-size: 13px; white-space: nowrap; }
+.dv-fams { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; margin-top: 8px; }
+.dv-fam { border: 1px solid var(--line-2); border-radius: 10px; padding: 8px 10px 10px; background: #fcfcfd; }
+.dv-fam-t { font-size: 11.5px; font-weight: 600; color: var(--mute); text-transform: uppercase; letter-spacing: 0.03em; margin-bottom: 6px; }
+.dv-chip { display: inline-flex; align-items: center; gap: 5px; }
+.dv-details { border-top: 1px dashed var(--line); padding-top: 10px; }
+.dv-details .link-plain { display: inline-flex; align-items: center; gap: 4px; font-weight: 550; font-size: 13px; }
+.dv-after { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.dv-after button { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.dv-after button:hover { border-color: var(--brand); }
+.dv-after button svg { color: var(--brand); }
+.dv-after button span { font-size: 12px; color: var(--mute); }
+.dv-assign { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: 10px; font-size: 13px; }
+.dv-assign input { flex: 1; max-width: 260px; }
+.modal header h3 .seg { font-size: 12px; font-weight: 500; }
+
+/* ---------- Nouvelle arrivée (étapes) */
+.steps { display: inline-flex; gap: 4px; }
+.steps button { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 3px 10px; font-size: 12px; font-weight: 500; color: var(--mute); }
+.steps button.on { border-color: var(--brand); color: var(--brand); background: var(--brand-50); }
+.steps button.done { color: #018752; border-color: #bbf0cf; }
+.prof-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
+.prof-card { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; text-align: left; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.prof-card.on { border: 2px solid var(--brand); padding: 9px 11px; background: var(--brand-50); }
+.prof-card.add { flex-direction: row; align-items: center; justify-content: center; color: var(--mute); border-style: dashed; min-height: 64px; }
+
+/* ---------- Profil de poste : qui s'en occupe */
+.handlers table input { width: 100%; }
+.handlers .tbl td { padding: 4px 6px; }
+.handlers-view td { padding: 3px 8px 3px 0; border: 0; }
+
+/* ---------- Saisie en tableau du parc */
+.grid-edit { overflow: auto; }
+.grid-edit table { border-collapse: collapse; width: 100%; font-size: 13px; }
+.grid-edit th { position: sticky; top: 0; background: #f8fafc; text-align: left; font-weight: 600; font-size: 12px; color: var(--ink-2); padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.grid-edit td { border-bottom: 1px solid var(--line-2); padding: 0; }
+.grid-edit td input, .grid-edit td select { width: 100%; border: 0; background: transparent; padding: 6px 8px; border-radius: 0; min-width: 90px; }
+.grid-edit td input:focus, .grid-edit td select:focus { outline: 2px solid var(--brand); outline-offset: -2px; background: #fff; }
+.grid-edit tr.new td { background: #f0fdf4; }
+.grid-edit tr.dirty td { background: #fffbeb; }
+.grid-edit tr.bad td { background: var(--brand-50); }
+.grid-edit td.rn { width: 34px; text-align: center; color: var(--mute); font-size: 11px; padding: 0 4px; }
+.paste-zone { border: 1px dashed #cbd5e1; border-radius: 10px; padding: 10px 12px; color: var(--mute); font-size: 12.5px; display: flex; align-items: center; gap: 8px; }
+@media (max-width: 760px) { .dv-after { grid-template-columns: 1fr; } }

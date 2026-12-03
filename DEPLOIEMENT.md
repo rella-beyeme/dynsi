@@ -383,7 +383,7 @@ Le mot de passe provisoire s'affiche **une seule fois**. À la première connexi
 **Comptes de test**, un par rôle, `test.<rôle>@dynmapsi.local` :
 
 ```bash
-docker compose exec backend node src/cli.js comptes-test          # affiche les 7 mots de passe
+docker compose exec backend node src/cli.js comptes-test          # 9 comptes : un par rôle, plus un déclarant infra, dev et support
 docker compose exec backend node src/cli.js desactiver-tests      # après les tests
 ```
 
@@ -396,10 +396,40 @@ docker compose exec backend node src/cli.js desactiver-tests      # après les t
 | Super administrateur | Tout, dont gérer les comptes administrateurs |
 | Administrateur | Tout, dont créer et réinitialiser les comptes non administrateurs |
 | Contributeur (DSI) | Modifier tout le référentiel, valider les déclarations, relire les modifications des déclarants, lancer la veille du marché |
-| Équipe infrastructure | Serveurs, capacité, sites, parc matériel, PRA, profils de poste et arrivées ; dessiner |
 | Contributeur métier | Processus, acteurs, données et leurs liens ; dessiner |
-| Déclarant | Ne voit que le référentiel des solutions (toutes les directions, filtre par direction) ; ajoute des fiches et modifie les fiches existantes : chaque modification s'applique, passe au journal et est relue par la DSI |
+| Déclarant | Tableau de bord et référentiel des solutions, toujours. Il ajoute et modifie des fiches : chaque modification s'applique, passe au journal et est relue par la DSI. Plus les **périmètres** que l'administrateur lui ouvre (voir ci-dessous). Jamais les coûts ni les contrats. |
 | Lecteur | Consulter |
+
+**Périmètres des déclarants.** Ils se règlent dans *Paramètres → Utilisateurs & droits*, colonne « Périmètres », en cliquant sur « modifier ». Pour chaque périmètre, on choisit « Aucun accès », « Consulter » ou « Ajouter et modifier ».
+
+| Périmètre | Consulter | Ajouter et modifier |
+|---|---|---|
+| Solutions (toujours) | Référentiel des solutions | Fiches et liens, relus par la DSI |
+| Cartographie | Cartographie, « Qui utilise quoi ? », Studio en lecture | Dessiner dans le Studio |
+| Flux et interfaces | Flux et données | Flux, données, liens |
+| Infrastructure | Capacité des serveurs, serveurs et VM | Serveurs, VM, capacité, garanties, sites |
+| Parc & PRA | Parc matériel, besoins PRA | Matériel, besoins PRA des sites |
+| Arrivées | Arrivées, profils de poste | Profils, arrivées, remise de matériel |
+
+Quatre modèles cochent les bonnes cases d'un clic :
+
+| Modèle | Ce qu'il ouvre |
+|---|---|
+| Référent métier | Solutions |
+| Équipe infra | Cartographie en lecture ; Infrastructure, Parc & PRA en modification |
+| Équipe développement | Cartographie et Studio, Flux et interfaces en modification ; Infrastructure en lecture |
+| Support / arrivées | Arrivées en modification ; Parc & PRA en lecture |
+
+Le serveur applique ces droits. Il n'envoie au déclarant que les données de ses périmètres, et refuse toute modification hors périmètre.
+
+Avec Microsoft ou l'AD, le modèle peut venir de l'annuaire :
+
+- rôle d'application `DynMapSI.Infra`, `DynMapSI.Dev` ou `DynMapSI.Support` ;
+- ou groupe AD `LDAP_GROUP_INFRA`, `LDAP_GROUP_DEV` ou `LDAP_GROUP_SUPPORT`.
+
+Les périmètres cochés à la main s'y ajoutent et ne sont pas effacés à la connexion suivante.
+
+L'ancien rôle « Équipe infrastructure » est converti automatiquement en déclarant avec le modèle « Équipe infra » (migration `005_perimetres.sql`).
 
 Chaque création de compte, réinitialisation, changement de mot de passe, erreur et verrouillage est inscrit au journal d'audit.
 
@@ -430,7 +460,7 @@ nano .env
 Les autres réglages sont facultatifs :
 
 - **Veille du marché :** `AI_URL`, `AI_KEY` et `AI_MODEL` désignent un service compatible OpenAI, par exemple le futur serveur IA interne. Sans eux, le bouton « Veille du marché » prépare la demande à copier.
-- **Rôle « Équipe infrastructure » :** il est donné par le groupe AD `GG_DynMapSI_Infra` (`LDAP_GROUP_INFRA`) ou le rôle Entra `DynMapSI.Infra`. On peut aussi l'attribuer à la main dans *Paramètres → Utilisateurs & droits*.
+- **Accès des équipes infra, dev et support :** ce sont des déclarants avec des périmètres (voir « Comptes locaux, super administrateur et comptes de test »).
 
 Ce qui est renommé pour les utilisateurs :
 

@@ -266,6 +266,8 @@ export function FieldInput({ def, value, onChange }: { def: FieldDef; value: any
       );
     case "alternatives":
       return <AlternativesInput value={value || []} onChange={onChange} />;
+    case "handlers":
+      return <HandlersInput value={value} onChange={onChange} />;
     default:
       return <input type={def.type === "url" ? "url" : "text"} value={value ?? ""} onChange={(e) => onChange(e.target.value || undefined)} />;
   }
@@ -294,6 +296,20 @@ export function fmtValue(def: FieldDef, v: any, db: any): React.ReactNode {
   if (def.type === "date") return new Date(v).toLocaleDateString("fr-FR");
   if (def.type === "money") return Number(v).toLocaleString("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
   if (def.type === "alternatives") return <AlternativesView value={v} />;
+  if (def.type === "handlers")
+    return (
+      <table className="tbl compact handlers-view">
+        <tbody>
+          {(v as any[]).map((h, i) => (
+            <tr key={i}>
+              <td>{h.task}</td>
+              <td>{h.person || <span className="muted">à préciser</span>}</td>
+              <td className="muted small">{h.email ? <a href={`mailto:${h.email}`}>{h.email}</a> : ""}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    );
   return String(v);
 }
 
@@ -313,12 +329,15 @@ const ALT_FIELDS: { k: keyof Alternative; label: string; type: "text" | "number"
 
 function AlternativesInput({ value, onChange }: { value: Alternative[]; onChange: (v: Alternative[]) => void }) {
   const set = (i: number, k: keyof Alternative, v: any) => onChange(value.map((a, j) => (j === i ? { ...a, [k]: v } : a)));
+  // Coûts des solutions de rechange : réservés à la DSI
+  const declarant = useStore((s) => s.role)() === "declarant";
+  const fields = declarant ? ALT_FIELDS.filter((f) => f.k !== "annualCost" && f.k !== "oneOffCost") : ALT_FIELDS;
   return (
     <div className="alts">
       {value.map((a, i) => (
         <div key={i} className="alt-card">
           <div className="alt-grid">
-            {ALT_FIELDS.map((f) => (
+            {fields.map((f) => (
               <label key={f.k} className={f.type === "textarea" ? "wide" : ""}>
                 <span>{f.label}</span>
                 {f.type === "select" ? (
@@ -409,5 +428,55 @@ export function Hint({ text }: { text?: string }) {
         </span>
       )}
     </span>
+  );
+}
+
+/** Profil de poste : « tâche → personne qui s'en occupe → e-mail » */
+export const STANDARD_TASKS = ["Préparer le matériel", "Fournir le téléphone", "Ouvrir les comptes et accès"];
+function HandlersInput({ value, onChange }: { value?: { task: string; person?: string; email?: string }[]; onChange: (v: any) => void }) {
+  const rows: { task: string; person?: string; email?: string }[] = value && value.length ? value : STANDARD_TASKS.map((task) => ({ task }));
+  const upd = (i: number, k: string, v: string) => onChange(rows.map((r, j) => (j === i ? { ...r, [k]: v } : r)));
+  return (
+    <div className="handlers">
+      <table className="tbl compact">
+        <thead>
+          <tr>
+            <th>Tâche</th>
+            <th>Personne qui s'en occupe</th>
+            <th>E-mail pour la demande</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={i}>
+              <td>
+                <input list="handler-tasks" value={r.task} onChange={(e) => upd(i, "task", e.target.value)} />
+              </td>
+              <td>
+                <input value={r.person || ""} placeholder="ex. Céline" onChange={(e) => upd(i, "person", e.target.value)} />
+              </td>
+              <td>
+                <input type="email" value={r.email || ""} placeholder="prenom.nom@dyneff.fr" onChange={(e) => upd(i, "email", e.target.value)} />
+              </td>
+              <td>
+                <button type="button" className="icon-btn sm" title="Retirer la ligne" onClick={() => onChange(rows.filter((_, j) => j !== i))}>
+                  <Icon name="X" size={14} />
+                </button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <datalist id="handler-tasks">
+        {[...STANDARD_TASKS, "Carte carburant", "Badge d'accès", "Véhicule de service"].map((t) => (
+          <option key={t} value={t} />
+        ))}
+      </datalist>
+      <Btn small kind="ghost" icon="Plus" type="button" onClick={() => onChange([...rows, { task: "" }])}>
+        Ajouter une tâche
+      </Btn>
+      <span className="muted small"> Une tâche du même nom qu'un matériel ou un accès du profil (ex. « Carte carburant ») part vers cette personne ; sinon le matériel va à « Préparer le matériel » et les accès à « Ouvrir les comptes et accès ».</span>
+    </div>
   );
 }

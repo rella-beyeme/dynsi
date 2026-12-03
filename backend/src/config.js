@@ -48,10 +48,15 @@ export const config = {
       superadmin: list(env.ENTRA_SUPERADMIN || "DynMapSI.SuperAdmin"),
       admin: list(env.ENTRA_ADMIN || "DynMapSI.Admin"),
       editor: list(env.ENTRA_EDITOR || "DynMapSI.Editor"),
-      infra: list(env.ENTRA_INFRA || "DynMapSI.Infra"),
       business: list(env.ENTRA_BUSINESS || "DynMapSI.Business"),
       declarant: list(env.ENTRA_DECLARANT || "DynMapSI.Declarant"),
       reader: list(env.ENTRA_READER || "DynMapSI.Reader"),
+    },
+    // Modèles d'accès des déclarants (périmètres) donnés par un rôle d'application
+    presets: {
+      infra: list(env.ENTRA_PRESET_INFRA || "DynMapSI.Infra"),
+      dev: list(env.ENTRA_PRESET_DEV || "DynMapSI.Dev"),
+      support: list(env.ENTRA_PRESET_SUPPORT || "DynMapSI.Support"),
     },
   },
   ldap: {
@@ -68,10 +73,15 @@ export const config = {
       superadmin: list(env.LDAP_GROUP_SUPERADMIN),
       admin: list(env.LDAP_GROUP_ADMIN),
       editor: list(env.LDAP_GROUP_EDITOR),
-      infra: list(env.LDAP_GROUP_INFRA),
       business: list(env.LDAP_GROUP_BUSINESS),
       declarant: list(env.LDAP_GROUP_DECLARANT),
       reader: list(env.LDAP_GROUP_READER),
+    },
+    // Modèles d'accès des déclarants donnés par un groupe AD
+    presets: {
+      infra: list(env.LDAP_GROUP_INFRA),
+      dev: list(env.LDAP_GROUP_DEV),
+      support: list(env.LDAP_GROUP_SUPPORT),
     },
   },
   connectors: {

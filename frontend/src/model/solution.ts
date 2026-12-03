@@ -50,8 +50,9 @@ export function bestExit(f: Record<string, any>): { difficulty?: number; weeks?:
 }
 
 /** Complétude : les 10 questions de l'expression de besoin DynMap, 10 % chacune. */
-export function completeness(f: Record<string, any>): { score: number; missing: string[] } {
-  const checks: [boolean, string][] = [
+/** Complétude d'une fiche. Pour un déclarant, les coûts (réservés à la DSI) ne comptent pas. */
+export function completeness(f: Record<string, any>, opts: { declarant?: boolean } = {}): { score: number; missing: string[] } {
+  let checks: [boolean, string][] = [
     [!!f.businessPurpose, "à quoi elle sert"],
     [!!f.ownerService && (f.userServices || []).length > 0, "direction propriétaire et services utilisateurs"],
     [f.costModel === "Gratuit" || annualCost(f) > 0, "coût"],
@@ -63,7 +64,8 @@ export function completeness(f: Record<string, any>): { score: number; missing: 
     [activeAlternatives(f).length > 0, "solutions de rechange"],
     [!!f.takeover && f.takeover !== "À trancher", "reprise possible"],
   ];
-  return { score: checks.filter((c) => c[0]).length * 10, missing: checks.filter((c) => !c[0]).map((c) => c[1]) };
+  if (opts.declarant) checks = checks.filter(([, l]) => l !== "coût" && l !== "abonnement ou licence");
+  return { score: Math.round((checks.filter((c) => c[0]).length / checks.length) * 100), missing: checks.filter((c) => !c[0]).map((c) => c[1]) };
 }
 
 /** Score de risque de dépendance (0 à 100), pondérations reprises de DynMap. */

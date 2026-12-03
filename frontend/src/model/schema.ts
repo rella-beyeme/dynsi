@@ -1,4 +1,5 @@
 import { helpFor } from "./help";
+import { deviceKinds, questionsOf } from "./catalog";
 import type { EntityType, FieldDef, RelationKind } from "./types";
 
 // ---------------------------------------------------------------------
@@ -55,7 +56,8 @@ export const SOLUTION_TYPES = [
 export { ALT_STATUSES } from "./types";
 export const TAKEOVER = ["À trancher", "Interne", "Prestataire", "Les deux", "Impossible"];
 /** Matériel du parc */
-export const DEVICE_KINDS = ["PC portable", "PC fixe", "PC cyber « Internet »", "PC cyber « réseau »", "Téléphone mobile", "Tablette", "Écran", "Autre matériel"];
+/** Types du parc : tenus par le catalogue (Paramètres → Types de matériel), relus à chaque appel de fieldsFor */
+export const DEVICE_KINDS: string[] = [];
 export const DEVICE_STATUS = ["En stock", "Attribué", "Réservé PRA", "En réparation", "Réformé"];
 /** Besoins PRA d'un site : champ du site ↔ type de matériel */
 export const PRA_NEEDS: [string, string][] = [
@@ -64,7 +66,8 @@ export const PRA_NEEDS: [string, string][] = [
   ["praLaptop", "PC portable"],
   ["praPhone", "Téléphone mobile"],
 ];
-const HOST_KINDS = ["Serveur physique", "Cluster / hyperviseur", "Stockage / sauvegarde"];
+export const HOST_KINDS = ["Serveur physique", "Serveur IA (GPU)", "Cluster / hyperviseur", "Stockage / sauvegarde"];
+const RACK_KINDS = [...HOST_KINDS, "Équipement réseau", "Pare-feu"];
 
 // ---------------------------------------------------------------------
 // Champs natifs par type (les champs personnalisés s'ajoutent en paramètres)
@@ -87,15 +90,15 @@ export const FIELDS: Record<EntityType, FieldDef[]> = {
     { key: "contractEntity", label: "Société titulaire du contrat", type: "ref", refTypes: ["actor"], kinds: ["Société du groupe"], group: "Organisation" },
     { key: "userEntities", label: "Sociétés utilisatrices", type: "refs", refTypes: ["actor"], kinds: ["Société du groupe"], group: "Organisation" },
     // ---- Coût
-    { key: "costModel", label: "Modèle de coût", type: "select", options: ["Abonnement", "Licence achetée + maintenance", "Développement interne", "Gratuit"], group: "Coût" },
-    { key: "subscriptionAnnual", label: "Abonnement annuel", type: "money", group: "Coût", showIf: { key: "costModel", in: ["Abonnement"] } },
-    { key: "licensePurchase", label: "Prix d'achat des licences", type: "money", group: "Coût", showIf: { key: "costModel", in: ["Licence achetée + maintenance"] } },
-    { key: "amortizationYears", label: "Amortissement (années)", type: "number", group: "Coût", showIf: { key: "costModel", in: ["Licence achetée + maintenance"] } },
-    { key: "maintenanceAnnual", label: "Maintenance annuelle", type: "money", group: "Coût", showIf: { key: "costModel", in: ["Licence achetée + maintenance", "Développement interne"] } },
-    { key: "otherAnnualCosts", label: "Autres coûts annuels", type: "money", group: "Coût", help: "Hébergement, prestations, options" },
-    { key: "contractEnd", label: "Échéance du contrat", type: "date", group: "Coût" },
-    { key: "noticeMonths", label: "Préavis (mois)", type: "number", group: "Coût" },
-    { key: "tacitRenewal", label: "Reconduction tacite", type: "bool", group: "Coût" },
+    { key: "costModel", label: "Modèle de coût", type: "select", options: ["Abonnement", "Licence achetée + maintenance", "Développement interne", "Gratuit"], group: "Coût" , dsiOnly: true },
+    { key: "subscriptionAnnual", label: "Abonnement annuel", type: "money", group: "Coût", showIf: { key: "costModel", in: ["Abonnement"] } , dsiOnly: true },
+    { key: "licensePurchase", label: "Prix d'achat des licences", type: "money", group: "Coût", showIf: { key: "costModel", in: ["Licence achetée + maintenance"] } , dsiOnly: true },
+    { key: "amortizationYears", label: "Amortissement (années)", type: "number", group: "Coût", showIf: { key: "costModel", in: ["Licence achetée + maintenance"] } , dsiOnly: true },
+    { key: "maintenanceAnnual", label: "Maintenance annuelle", type: "money", group: "Coût", showIf: { key: "costModel", in: ["Licence achetée + maintenance", "Développement interne"] } , dsiOnly: true },
+    { key: "otherAnnualCosts", label: "Autres coûts annuels", type: "money", group: "Coût", help: "Hébergement, prestations, options" , dsiOnly: true },
+    { key: "contractEnd", label: "Échéance du contrat", type: "date", group: "Coût" , dsiOnly: true },
+    { key: "noticeMonths", label: "Préavis (mois)", type: "number", group: "Coût" , dsiOnly: true },
+    { key: "tacitRenewal", label: "Reconduction tacite", type: "bool", group: "Coût" , dsiOnly: true },
     // ---- Licences et utilisateurs
     { key: "licensesTotal", label: "Licences achetées", type: "number", group: "Licences" },
     { key: "licensesAdmin", label: "dont administrateurs", type: "number", group: "Licences" },
@@ -131,11 +134,11 @@ export const FIELDS: Record<EntityType, FieldDef[]> = {
     { key: "dataExport", label: "Export des données (format)", type: "text", group: "Reprise" },
     { key: "reversibility", label: "Clause de réversibilité", type: "bool", group: "Reprise" },
     // ---- Contrat
-    { key: "contractUrl", label: "Contrat (SharePoint ou \\serveur\\partage)", type: "url", group: "Contrat" },
-    { key: "contractRef", label: "Référence du contrat", type: "text", group: "Contrat" },
-    { key: "vendorContact", label: "Interlocuteur éditeur", type: "text", group: "Contrat" },
-    { key: "vendorEmail", label: "E-mail de l'interlocuteur", type: "text", group: "Contrat" },
-    { key: "vendorPhone", label: "Téléphone de l'interlocuteur", type: "text", group: "Contrat" },
+    { key: "contractUrl", label: "Contrat (SharePoint ou \\serveur\\partage)", type: "url", group: "Contrat" , dsiOnly: true },
+    { key: "contractRef", label: "Référence du contrat", type: "text", group: "Contrat" , dsiOnly: true },
+    { key: "vendorContact", label: "Interlocuteur éditeur", type: "text", group: "Contrat" , dsiOnly: true },
+    { key: "vendorEmail", label: "E-mail de l'interlocuteur", type: "text", group: "Contrat" , dsiOnly: true },
+    { key: "vendorPhone", label: "Téléphone de l'interlocuteur", type: "text", group: "Contrat" , dsiOnly: true },
     // ---- Sécurité et conformité
     { key: "auth", label: "Authentification", type: "select", options: ["SSO Entra ID", "Active Directory (LDAP)", "Comptes locaux", "Mixte"], group: "Sécurité" },
     { key: "mfa", label: "MFA activée", type: "bool", group: "Sécurité" },
@@ -158,7 +161,7 @@ export const FIELDS: Record<EntityType, FieldDef[]> = {
     { key: "entity", label: "Entité / filiale", type: "select", options: ["France", "Espagne", "Groupe"], group: "Général" },
   ],
   infra: [
-    { key: "kind", label: "Type", type: "select", options: ["Serveur physique", "Machine virtuelle", "Cluster / hyperviseur", "Base de données", "Middleware / ETL", "Équipement réseau", "Pare-feu", "Service cloud", "Stockage / sauvegarde", "Annuaire", "Terminal / IoT"], list: true, group: "Général" },
+    { key: "kind", label: "Type", type: "select", options: ["Serveur physique", "Serveur IA (GPU)", "Machine virtuelle", "Cluster / hyperviseur", "Base de données", "Middleware / ETL", "Équipement réseau", "Pare-feu", "Service cloud", "Stockage / sauvegarde", "Annuaire", "Terminal / IoT"], list: true, group: "Général" },
     { key: "env", label: "Environnement", type: "select", options: ENVIRONMENTS, list: true, group: "Général" },
     { key: "status", label: "Statut", type: "select", options: ["Actif", "Maintenance", "Décommissionné"], list: true, group: "Général" },
     { key: "hostname", label: "Nom d'hôte / FQDN", type: "text", group: "Technique" },
@@ -177,10 +180,18 @@ export const FIELDS: Record<EntityType, FieldDef[]> = {
     { key: "vcpu", label: "vCPU alloués", type: "number", group: "Ressources allouées", showIf: { key: "kind", in: ["Machine virtuelle"] } },
     { key: "vramGb", label: "Mémoire allouée (Go)", type: "number", group: "Ressources allouées", showIf: { key: "kind", in: ["Machine virtuelle"] } },
     { key: "vdiskGb", label: "Disque alloué (Go)", type: "number", group: "Ressources allouées", showIf: { key: "kind", in: ["Machine virtuelle"] } },
+    { key: "hardwareType", label: "Type de matériel", type: "text", group: "Général", showIf: { key: "kind", in: RACK_KINDS }, help: "Type du catalogue choisi à l'ajout (ex. Serveur IA, Switch)" },
+    { key: "gpuModel", label: "Cartes graphiques", type: "text", group: "Capacité", showIf: { key: "kind", in: ["Serveur IA (GPU)"] }, help: "Nombre et modèle, ex. 4 × NVIDIA L40S" },
+    { key: "gpuMemGb", label: "Mémoire GPU totale (Go)", type: "number", group: "Capacité", showIf: { key: "kind", in: ["Serveur IA (GPU)"] } },
+    { key: "location", label: "Emplacement (salle, baie, U)", type: "text", group: "Capacité", showIf: { key: "kind", in: RACK_KINDS }, help: "Ex. DC1 · baie B3 · U12" },
+    { key: "adminIp", label: "IP d'administration (iDRAC, iLO)", type: "text", group: "Technique", showIf: { key: "kind", in: HOST_KINDS } },
     // ---- Matériel et garantie
-    { key: "serial", label: "Numéro de série", type: "text", group: "Matériel et garantie", showIf: { key: "kind", in: HOST_KINDS } },
-    { key: "warrantyEnd", label: "Fin de garantie", type: "date", group: "Matériel et garantie", showIf: { key: "kind", in: HOST_KINDS } },
-    { key: "warrantyContract", label: "Contrat de garantie / support", type: "url", group: "Matériel et garantie", showIf: { key: "kind", in: HOST_KINDS } },
+    { key: "inventoryNumber", label: "Numéro d'inventaire Dyneff", type: "text", group: "Matériel et garantie", showIf: { key: "kind", in: RACK_KINDS } },
+    { key: "model", label: "Modèle", type: "text", group: "Matériel et garantie", showIf: { key: "kind", in: RACK_KINDS } },
+    { key: "purchaseDate", label: "Date d'achat", type: "date", group: "Matériel et garantie", showIf: { key: "kind", in: RACK_KINDS } },
+    { key: "serial", label: "Numéro de série", type: "text", group: "Matériel et garantie", showIf: { key: "kind", in: RACK_KINDS } },
+    { key: "warrantyEnd", label: "Fin de garantie", type: "date", group: "Matériel et garantie", showIf: { key: "kind", in: RACK_KINDS } },
+    { key: "warrantyContract", label: "Contrat de garantie / support", type: "url", group: "Matériel et garantie", showIf: { key: "kind", in: RACK_KINDS } },
   ],
   data: [
     { key: "category", label: "Catégorie", type: "select", options: ["Personnelle", "Sensible (art. 9 / bancaire)", "Financière", "Commerciale", "Technique", "Opérationnelle"], list: true, group: "Général" },
@@ -243,36 +254,60 @@ export const FIELDS: Record<EntityType, FieldDef[]> = {
   device: [
     { key: "kind", label: "Type de matériel", type: "select", options: DEVICE_KINDS, list: true, group: "Général", required: true },
     { key: "status", label: "État", type: "select", options: DEVICE_STATUS, list: true, group: "Général", required: true },
-    { key: "quantity", label: "Quantité", type: "number", list: true, group: "Général" },
     { key: "site", label: "Site", type: "ref", refTypes: ["site"], list: true, group: "Général" },
+    { key: "serial", label: "Numéro de série", type: "text", group: "Général" },
+    { key: "quantity", label: "Quantité (lot)", type: "number", list: true, group: "Général" },
     { key: "assignedTo", label: "Attribué à", type: "text", list: true, group: "Attribution", showIf: { key: "status", in: ["Attribué"] } },
     { key: "assignedArrival", label: "Arrivée liée", type: "ref", refTypes: ["arrival"], group: "Attribution", showIf: { key: "status", in: ["Attribué"] } },
-    { key: "model", label: "Modèle", type: "text", group: "Matériel" },
-    { key: "serial", label: "Numéro de série", type: "text", group: "Matériel" },
-    { key: "purchaseDate", label: "Date d'achat", type: "date", group: "Matériel" },
-    { key: "warrantyEnd", label: "Fin de garantie", type: "date", group: "Matériel" },
+    // ---- Questions propres au type (catalogue)
+    { key: "hostname", label: "Nom réseau du poste", type: "text", group: "Poste de travail", qsets: ["poste"] },
+    { key: "os", label: "Système", type: "select", options: ["Windows 11", "Windows 10", "Linux", "macOS", "Autre"], group: "Poste de travail", qsets: ["poste"] },
+    { key: "bitlocker", label: "Disque chiffré (BitLocker)", type: "bool", group: "Poste de travail", qsets: ["poste"] },
+    { key: "phoneNumber", label: "Numéro de ligne", type: "text", group: "Ligne et sécurité", qsets: ["mobile"] },
+    { key: "carrier", label: "Opérateur", type: "select", options: ["Orange", "SFR", "Bouygues Telecom", "Free", "Autre"], group: "Ligne et sécurité", qsets: ["mobile"] },
+    { key: "imei", label: "IMEI", type: "text", group: "Ligne et sécurité", qsets: ["mobile"] },
+    { key: "mdm", label: "Enrôlé dans Intune", type: "bool", group: "Ligne et sécurité", qsets: ["mobile"] },
+    { key: "ip", label: "Adresse IP", type: "text", group: "Réseau", qsets: ["reseau", "terrain", "bureau"] },
+    { key: "ports", label: "Nombre de ports", type: "number", group: "Réseau", qsets: ["reseau"] },
+    { key: "firmware", label: "Version du logiciel", type: "text", group: "Réseau", qsets: ["reseau"] },
+    { key: "eos", label: "Fin de support du constructeur", type: "date", group: "Réseau", qsets: ["reseau"] },
+    { key: "monetics", label: "Contrat monétique", type: "text", group: "Station", qsets: ["terrain"] },
+    { key: "rentalContract", label: "Contrat de location", type: "text", group: "Bureau", qsets: ["bureau"] },
+    // ---- Détails facultatifs (repliés dans le formulaire guidé)
+    { key: "inventoryNumber", label: "Numéro d'inventaire Dyneff", type: "text", group: "Achat et garantie", details: true },
+    { key: "model", label: "Modèle", type: "text", group: "Achat et garantie", details: true },
+    { key: "supplier", label: "Fournisseur", type: "text", group: "Achat et garantie", details: true },
+    { key: "purchaseDate", label: "Date d'achat", type: "date", group: "Achat et garantie", details: true },
+    { key: "purchasePrice", label: "Prix d'achat", type: "money", group: "Achat et garantie", details: true, dsiOnly: true },
+    { key: "warrantyEnd", label: "Fin de garantie", type: "date", group: "Achat et garantie", details: true },
+    { key: "renewalDate", label: "Renouvellement prévu", type: "date", group: "Achat et garantie", details: true },
+    { key: "reformDate", label: "Réformé le", type: "date", group: "Réforme", showIf: { key: "status", in: ["Réformé"] } },
+    { key: "reformReason", label: "Raison", type: "select", options: ["Fin de vie, recyclé", "Casse", "Vol ou perte", "Revendu", "Donné"], group: "Réforme", showIf: { key: "status", in: ["Réformé"] } },
   ],
   profile: [
     { key: "devices", label: "Matériel à fournir", type: "multiselect", options: DEVICE_KINDS, list: true, group: "Équipement" },
     { key: "applications", label: "Accès aux solutions", type: "refs", refTypes: ["application"], group: "Équipement" },
-    { key: "otherAccess", label: "Autres accès", type: "textarea", group: "Équipement" },
-    { key: "silaeJobs", label: "Emplois Silae correspondants", type: "text", group: "Reconnaissance" },
-    { key: "handlerDevices", label: "Qui prépare le matériel", type: "text", list: true, group: "Qui s'en occupe" },
-    { key: "handlerDevicesEmail", label: "E-mail (matériel)", type: "text", group: "Qui s'en occupe" },
-    { key: "handlerPhone", label: "Qui fournit le téléphone", type: "text", group: "Qui s'en occupe" },
-    { key: "handlerPhoneEmail", label: "E-mail (téléphone)", type: "text", group: "Qui s'en occupe" },
-    { key: "handlerAccounts", label: "Qui ouvre les comptes et accès", type: "text", group: "Qui s'en occupe" },
-    { key: "handlerAccountsEmail", label: "E-mail (comptes)", type: "text", group: "Qui s'en occupe" },
+    { key: "otherAccess", label: "Autres choses à préparer", type: "textarea", group: "Équipement" },
+    { key: "handlers", label: "Qui s'en occupe", type: "handlers", group: "Qui s'en occupe" },
+    { key: "silaeJobs", label: "Emplois Silae correspondants", type: "text", group: "Reconnaissance dans Silae" },
+    // Anciens champs, repris dans « Qui s'en occupe » (gardés pour les fiches pas encore rouvertes)
+    { key: "handlerDevices", label: "Qui prépare le matériel", type: "text", group: "Qui s'en occupe", hidden: true },
+    { key: "handlerDevicesEmail", label: "E-mail (matériel)", type: "text", group: "Qui s'en occupe", hidden: true },
+    { key: "handlerPhone", label: "Qui fournit le téléphone", type: "text", group: "Qui s'en occupe", hidden: true },
+    { key: "handlerPhoneEmail", label: "E-mail (téléphone)", type: "text", group: "Qui s'en occupe", hidden: true },
+    { key: "handlerAccounts", label: "Qui ouvre les comptes et accès", type: "text", group: "Qui s'en occupe", hidden: true },
+    { key: "handlerAccountsEmail", label: "E-mail (comptes)", type: "text", group: "Qui s'en occupe", hidden: true },
   ],
   arrival: [
     { key: "startDate", label: "Date d'arrivée", type: "date", list: true, group: "Arrivée", required: true },
     { key: "profile", label: "Profil de poste", type: "ref", refTypes: ["profile"], list: true, group: "Arrivée", required: true },
-    { key: "job", label: "Emploi (Silae)", type: "text", group: "Arrivée" },
+    { key: "job", label: "Emploi (Silae)", type: "text", group: "Arrivée", showIf: { key: "origin", in: ["Import Silae"] } },
     { key: "team", label: "Direction / équipe", type: "ref", refTypes: ["actor"], kinds: ["Direction", "Équipe", "Service"], group: "Arrivée" },
     { key: "site", label: "Site", type: "ref", refTypes: ["site"], group: "Arrivée" },
-    { key: "manager", label: "Responsable", type: "text", group: "Arrivée" },
-    { key: "origin", label: "Origine", type: "select", options: ["Saisie", "Import Silae"], group: "Arrivée" },
-    { key: "status", label: "Avancement", type: "select", options: ["À préparer", "En cours", "Prêt", "Arrivé", "Annulé"], list: true, group: "Arrivée" },
+    { key: "manager", label: "Responsable (manager)", type: "text", group: "Arrivée" },
+    { key: "origin", label: "Origine", type: "select", options: ["Saisie", "Import Silae"], group: "Arrivée", hidden: true },
+    { key: "status", label: "Avancement", type: "select", options: ["À préparer", "En cours", "Prêt", "Arrivé", "Annulé"], list: true, group: "Arrivée", hidden: true },
+    { key: "notes", label: "Remarques", type: "textarea", group: "Remarques" },
     { key: "done", label: "Tâches faites", type: "multiselect", options: [], group: "Suivi", hidden: true },
   ],
 };
@@ -319,9 +354,19 @@ export const VENDOR_QUESTIONS = [
 ];
 
 export function fieldsFor(type: EntityType, custom?: FieldDef[]): FieldDef[] {
-  return [...FIELDS[type].map((d) => ({ ...d, help: helpFor(type, d.key) || d.help })), ...(custom || []).map((c) => ({ ...c, custom: true }))];
+  // Les types de matériel viennent du catalogue, modifiable par les administrateurs
+  const kinds = deviceKinds();
+  DEVICE_KINDS.splice(0, DEVICE_KINDS.length, ...kinds);
+  return [
+    ...FIELDS[type].map((d) => ({ ...d, ...(d.options === DEVICE_KINDS ? { options: kinds } : {}), help: helpFor(type, d.key) || d.help })),
+    ...(custom || []).map((c) => ({ ...c, custom: true })),
+  ];
 }
 
 export function riskScore(f: Record<string, any>): number {
   return (Number(f.likelihood) || 0) * (Number(f.impact) || 0);
 }
+
+/** Champ affiché pour cette fiche : conditions sur un autre champ, et questions propres au type de matériel */
+export const fieldVisible = (d: FieldDef, f: Record<string, any>) =>
+  !d.hidden && (!d.showIf || d.showIf.in.includes(f[d.showIf.key])) && (!d.qsets || d.qsets.includes(questionsOf(f.kind)));

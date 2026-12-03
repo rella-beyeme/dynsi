@@ -106,8 +106,8 @@ export default function Login({ onLogged }: { onLogged: (typedPassword?: string)
       setBusy(false);
     }
   };
-  const dev = async (role: string) => {
-    await api.post("/auth/dev/login", { role });
+  const dev = async (role: string, preset?: string) => {
+    await api.post("/auth/dev/login", { role, preset });
     history.replaceState(null, "", "/");
     onLogged();
   };
@@ -154,12 +154,13 @@ export default function Login({ onLogged }: { onLogged: (typedPassword?: string)
                 ["superadmin", "Super admin"],
                 ["admin", "Administrateur"],
                 ["editor", "Contributeur"],
-                ["infra", "Équipe infrastructure"],
                 ["business", "Contributeur métier"],
                 ["declarant", "Déclarant"],
                 ["reader", "Lecteur"],
+                ["declarant:infra", "Déclarant infra"],
+                ["declarant:dev", "Déclarant dev"],
               ].map(([r, l]) => (
-                <button key={r} className="btn btn-sm" onClick={() => dev(r)}>
+                <button key={r} className="btn btn-sm" onClick={() => dev(r.split(":")[0], r.split(":")[1])}>
                   {l}
                 </button>
               ))}

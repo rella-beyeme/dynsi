@@ -16,7 +16,9 @@ export default function Referential({ params }: { params: Record<string, string>
   const canWrite = useStore((s) => s.canWrite);
   const role = useStore((s) => s.role);
   const declarant = role() === "declarant";
-  const order = declarant ? (["application"] as EntityType[]) : ORDER;
+  const canRead = useStore((s) => s.canRead);
+  // Déclarant : les solutions, plus les types de ses périmètres (l'organigramme reste en arrière-plan)
+  const order = declarant ? ORDER.filter((t) => t === "application" || (t === "site" ? canWrite("site") : t !== "actor" && canRead(t))) : ORDER;
   const type = (order.includes(params.type as EntityType) ? params.type : "application") as EntityType;
   const [q, setQ] = useState("");
   const [dir, setDir] = useState(params.dir || "");
@@ -106,7 +108,7 @@ export default function Referential({ params }: { params: Record<string, string>
           </ul>
         </div>
       )}
-      {!declarant && <div className="typetabs">
+      {order.length > 1 && <div className="typetabs">
         {order.map((t) => (
           <button key={t} className={t === type ? "on" : ""} onClick={() => (go("referentiel", { type: t }), setFilters({}))} style={t === type ? { borderColor: TYPES[t].color, color: TYPES[t].color } : undefined}>
             <Icon name={TYPES[t].icon} size={15} />
@@ -155,7 +157,7 @@ export default function Referential({ params }: { params: Record<string, string>
                 {cols.map((c) => (
                   <th key={c.key}>{c.label}</th>
                 ))}
-                {type === "application" && <th style={{ width: 100 }}>Coût / mois</th>}
+                {type === "application" && !declarant && <th style={{ width: 100 }}>Coût / mois</th>}
                 {type === "application" && <th style={{ width: 120 }}>Complétude</th>}
                 <th style={{ width: 60 }}>Liens</th>
               </tr>
@@ -183,7 +185,7 @@ export default function Referential({ params }: { params: Record<string, string>
                     {cols.map((c) => (
                       <td key={c.key}>{fmtValue(c, e.f[c.key], db)}</td>
                     ))}
-                    {type === "application" && <td className="num">{monthlyCost(e.f) > 0 ? euro(monthlyCost(e.f)) : <span className="muted">—</span>}</td>}
+                    {type === "application" && !declarant && <td className="num">{monthlyCost(e.f) > 0 ? euro(monthlyCost(e.f)) : <span className="muted">—</span>}</td>}
                     {comp && (
                       <td title={comp.missing.length ? "Manque : " + comp.missing.join(", ") : "Fiche complète"}>
                         <div className="row gap-s">
@@ -205,7 +207,7 @@ export default function Referential({ params }: { params: Record<string, string>
   );
 }
 
-function QuestionItem({ e }: { e: Entity }) {
+export function QuestionItem({ e }: { e: Entity }) {
   const answer = useStore((s) => s.answerQuestion);
   const notify = useStore((s) => s.notify);
   const [text, setText] = useState("");

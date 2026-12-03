@@ -45,9 +45,11 @@ export interface Me {
   username: string;
   display_name: string;
   email?: string;
-  role: "superadmin" | "admin" | "editor" | "infra" | "business" | "declarant" | "reader";
+  role: "superadmin" | "admin" | "editor" | "business" | "declarant" | "reader";
+  /** Déclarant : périmètres effectifs (solutions + ceux ouverts par l'administrateur ou les groupes) */
+  scopes?: Record<string, "read" | "write">;
   auth_source: "entra" | "ad" | "dev" | "local";
   must_change?: boolean;
 }
 
-export const ROLE_LABEL: Record<Me["role"], string> = { superadmin: "Super administrateur", admin: "Administrateur", editor: "Contributeur (DSI)", infra: "Équipe infrastructure", business: "Contributeur métier", declarant: "Déclarant", reader: "Lecteur" };
+export const ROLE_LABEL: Record<Me["role"], string> = { superadmin: "Super administrateur", admin: "Administrateur", editor: "Contributeur (DSI)", business: "Contributeur métier", declarant: "Déclarant", reader: "Lecteur" };

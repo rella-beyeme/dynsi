@@ -5,6 +5,8 @@ import { buildStarter } from "./starter";
 import { TYPES } from "./schema";
 import { DEMO, api, ApiError, type Me } from "../api";
 import { migrateDB } from "./migrate";
+import { catalogOf, setCurrentCatalog, type DeviceCatalog } from "./catalog";
+import { mergeScopes, readable, writable, has, type Scopes } from "./scopes";
 
 // =====================================================================
 // État applicatif.
@@ -65,7 +67,11 @@ interface Store {
   bootstrap(): Promise<void>;
   canWrite(type?: EntityType | "diagram" | "admin" | "validate"): boolean;
   canEdit(e?: Entity): boolean;
-  role(): "superadmin" | "admin" | "editor" | "infra" | "business" | "declarant" | "reader";
+  role(): "superadmin" | "admin" | "editor" | "business" | "declarant" | "reader";
+  /** Périmètres effectifs du déclarant (vide pour les autres rôles) */
+  scopes(): Scopes;
+  /** Ce que l'utilisateur peut consulter (déclarant : selon ses périmètres) */
+  canRead(type: EntityType): boolean;
   /** DSI : contributeur, administrateur (pas les rôles métier ni l'équipe infra) */
   isDsi(): boolean;
   reviewEntity(id: string, action: "done" | "question", text?: string): void;
@@ -94,6 +100,10 @@ interface Store {
   setUser(name: string): void;
   reset(kind?: "starter" | "example"): void;
   importDB(db: DB): void;
+  /** Saisie en masse (parc) : une seule mise à jour de l'écran, envois dans l'ordre */
+  createMany(inputs: (Partial<Entity> & { type: EntityType; name: string })[], label: string): Entity[];
+  /** Administrateurs : catalogue des types de matériel */
+  setCatalog(c: DeviceCatalog): void;
 }
 
 export const useStore = create<Store>((set, get) => {
@@ -108,13 +118,18 @@ export const useStore = create<Store>((set, get) => {
     if (db.audit.length > 1000) db.audit.length = 1000;
   };
   /** Appel serveur après mise à jour locale ; resynchronise en cas d'échec. */
+  // Les appels partent dans l'ordre où l'écran les a faits : un lien n'arrive
+  // jamais avant l'objet qu'il relie, et une saisie en masse ne sature pas l'API.
+  let chain: Promise<any> = Promise.resolve();
   const remote = (fn: () => Promise<any>) => {
     if (DEMO) return Promise.resolve();
-    return fn().catch((e: ApiError) => {
+    const p = chain.then(fn).catch((e: ApiError) => {
       if (e.status === 401) return;
       get().notify(e.message || "Erreur serveur", "err");
       get().bootstrap();
     });
+    chain = p;
+    return p;
   };
   const entityBody = (e: Entity) => ({ type: e.type, name: e.name, code: e.code, description: e.description, f: e.f, source: e.source });
 
@@ -139,20 +154,30 @@ export const useStore = create<Store>((set, get) => {
       if (type === "admin") return false;
       if (role === "editor") return true;
       if (type === "validate") return false;
-      if (role === "infra") return !type || type === "diagram" || INFRA_TYPES.includes(type);
       if (role === "business") return !type || type === "diagram" || ["process", "actor", "data"].includes(type);
-      if (role === "declarant") return !type || type === "application";
+      if (role === "declarant") {
+        const sc = get().scopes();
+        if (!type) return true;
+        if (type === "diagram") return has(sc, "cartographie", "write");
+        return writable(sc).has(type as EntityType);
+      }
       return false;
     },
     canEdit(e) {
       if (!e) return false;
       const role = get().role();
       if (role === "admin" || role === "superadmin" || role === "editor") return true;
-      if (role === "infra") return INFRA_TYPES.includes(e.type);
       if (role === "business") return ["process", "actor", "data"].includes(e.type);
-      // Le déclarant modifie toutes les fiches Solution ; la DSI relit ses modifications
-      if (role === "declarant") return e.type === "application";
+      // Le déclarant modifie toutes les fiches Solution (relues par la DSI) et les objets de ses périmètres
+      if (role === "declarant") return writable(get().scopes()).has(e.type);
       return false;
+    },
+    scopes() {
+      if (get().role() !== "declarant") return {};
+      return DEMO ? mergeScopes({ solutions: "write" }, get().db.demoScopes as Scopes) : mergeScopes({ solutions: "write" }, get().me?.scopes as Scopes);
+    },
+    canRead(type) {
+      return get().role() !== "declarant" || readable(get().scopes()).has(type);
     },
     isDsi() {
       return ["superadmin", "admin", "editor"].includes(get().role());
@@ -390,6 +415,27 @@ export const useStore = create<Store>((set, get) => {
       });
       remote(() => api.del(`/api/views/${encodeURIComponent(id)}`));
     },
+    createMany(inputs, label) {
+      const out: Entity[] = [];
+      commit((db) => {
+        for (const input of inputs) {
+          const prefix = { device: "dev", infra: "inf", arrival: "arr", profile: "prf", site: "site" }[input.type as string] || "obj";
+          const e = { id: uid(prefix), source: "manuel", ...input, f: input.f || {}, createdAt: now(), updatedAt: now() } as Entity;
+          db.entities[e.id] = e;
+          out.push(e);
+        }
+        audit(db, { action: "création", target: label, detail: `${out.length} fiche(s)` });
+      });
+      for (const e of out) remote(() => api.put(`/api/entities/${encodeURIComponent(e.id)}`, entityBody(e)));
+      return out;
+    },
+    setCatalog(c) {
+      commit((d) => {
+        d.settings = { ...(d.settings || {}), deviceCatalog: c };
+        audit(d, { action: "modification", target: "Types de matériel", detail: `${c.types.length} type(s), ${c.families.length} famille(s)` });
+      });
+      remote(() => api.put("/api/settings/deviceCatalog", { value: c }));
+    },
     setCustomFields(type, fields) {
       commit((d) => {
         d.customFields[type] = fields;
@@ -398,10 +444,12 @@ export const useStore = create<Store>((set, get) => {
       remote(() => api.put(`/api/custom-fields/${type}`, { fields }));
     },
     setUser(name) {
-      const roles: Record<string, DB["demoRole"]> = { "Rémi (Méthodes & Process)": "admin", "Raphaël (DSI)": "editor", "Lionel (Infrastructure)": "infra", "Contributeur Qualité": "business", "Référent GazElec (déclarant)": "declarant", Lecteur: "reader" };
+      const roles: Record<string, DB["demoRole"]> = { "Rémi (Méthodes & Process)": "admin", "Raphaël (DSI)": "editor", "Lionel (déclarant infra)": "declarant", "Équipe dev (déclarant)": "declarant", "Contributeur Qualité": "business", "Référent GazElec (déclarant)": "declarant", Lecteur: "reader" };
+      const scopes: Record<string, Scopes> = { "Lionel (déclarant infra)": PRESETS_DEMO.infra, "Équipe dev (déclarant)": PRESETS_DEMO.dev };
       commit((d) => {
         d.currentUser = name;
         d.demoRole = roles[name] || "reader";
+        d.demoScopes = scopes[name] || {};
       });
     },
     reset(kind = "starter") {
@@ -417,7 +465,16 @@ export const useStore = create<Store>((set, get) => {
   };
 });
 
-const INFRA_TYPES: string[] = ["infra", "site", "device", "profile", "arrival"];
+// Registre du catalogue de matériel, lu par les formulaires et les listes
+setCurrentCatalog(catalogOf(useStore.getState().db));
+useStore.subscribe((s, prev) => {
+  if (s.db.settings !== prev.db.settings) setCurrentCatalog(catalogOf(s.db));
+});
+
+const PRESETS_DEMO: Record<string, Scopes> = {
+  infra: { solutions: "write", cartographie: "read", infra: "write", parc: "write" },
+  dev: { solutions: "write", cartographie: "write", flux: "write", infra: "read" },
+};
 const REVIEW_KEYS = ["review", "reviewBy", "reviewByName", "reviewAt", "reviewFields", "dsiQuestion", "dsiQuestionBy", "dsiQuestionAt", "dsiAnswer", "dsiAnswerAt"];
 
 export const byType = (db: DB, t: EntityType) => Object.values(db.entities).filter((e) => e.type === t).sort((a, b) => a.name.localeCompare(b.name, "fr"));

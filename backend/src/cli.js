@@ -8,26 +8,27 @@
 // =====================================================================
 import { q, pool, migrate } from "./db.js";
 import { hashPassword, generatePassword } from "./auth/password.js";
+import { PRESETS } from "./scopes.js";
 
 const EMAIL = /^[^\s@]{1,100}@[^\s@]{1,100}\.[^\s@]{2,20}$/;
-const ROLE_FR = { superadmin: "Super administrateur", admin: "Administrateur", editor: "Contributeur (DSI)", infra: "Équipe infrastructure", business: "Contributeur métier", declarant: "Déclarant", reader: "Lecteur" };
+const ROLE_FR = { superadmin: "Super administrateur", admin: "Administrateur", editor: "Contributeur (DSI)", business: "Contributeur métier", declarant: "Déclarant", reader: "Lecteur" };
 const log = (action, id, label, text) =>
   q("INSERT INTO audit_log (user_id, username, action, target_type, target_id, target_label, detail) VALUES (NULL,'Console serveur',$1,'app_user',$2,$3,$4)", [action, String(id), label, { text }]);
 
-async function upsertLocal(email, name, role, { mustChange, isTest }) {
+async function upsertLocal(email, name, role, { mustChange, isTest, scopes = {} }) {
   const temp = generatePassword();
   const hash = await hashPassword(temp);
   const row = (await q(
-    `INSERT INTO app_user (username, auth_source, display_name, email, role, role_locked, password_hash, must_change_password, is_test, active)
-     VALUES ($1,'local',$2,$1,$3,true,$4,$5,$6,true)
+    `INSERT INTO app_user (username, auth_source, display_name, email, role, role_locked, password_hash, must_change_password, is_test, active, scopes)
+     VALUES ($1,'local',$2,$1,$3,true,$4,$5,$6,true,$7)
      ON CONFLICT (auth_source, username) DO UPDATE
-       SET display_name=EXCLUDED.display_name, role=EXCLUDED.role, role_locked=true, password_hash=EXCLUDED.password_hash,
+       SET display_name=EXCLUDED.display_name, role=EXCLUDED.role, role_locked=true, password_hash=EXCLUDED.password_hash, scopes=EXCLUDED.scopes,
            must_change_password=EXCLUDED.must_change_password, is_test=EXCLUDED.is_test, active=true, failed_logins=0, locked_until=NULL
      RETURNING id, (xmax = 0) AS created`,
-    [email, name, role, hash, mustChange, isTest]
+    [email, name, role, hash, mustChange, isTest, scopes]
   )).rows[0];
   await q(`DELETE FROM "session" WHERE sess->'user'->>'id' = $1`, [String(row.id)]);
-  await log(row.created ? "account_created" : "password_reset", row.id, name, `${ROLE_FR[role]}${isTest ? " (compte de test)" : ""}, depuis la console du serveur`);
+  await log(row.created ? "account_created" : "password_reset", row.id, name, `${name.startsWith("Test ") ? name.slice(5) : ROLE_FR[role]}${isTest ? " (compte de test)" : ""}, depuis la console du serveur`);
   return { ...row, temp };
 }
 
@@ -42,12 +43,17 @@ try {
     console.log(`Mot de passe provisoire : ${r.temp}`);
     console.log("À changer à la première connexion. Notez-le maintenant : il ne sera plus affiché.\n");
   } else if (cmd === "comptes-test") {
-    const roles = ["superadmin", "admin", "editor", "infra", "business", "declarant", "reader"];
+    // Un compte par rôle, plus un déclarant par modèle d'accès (infra, dev, support)
+    const accounts = [
+      ...["superadmin", "admin", "editor", "business", "declarant", "reader"].map((role) => [role, `test.${role}@dynmapsi.local`, ROLE_FR[role], {}]),
+      ["declarant", "test.declarant.infra@dynmapsi.local", "Déclarant infra", PRESETS.infra],
+      ["declarant", "test.declarant.dev@dynmapsi.local", "Déclarant dev", PRESETS.dev],
+      ["declarant", "test.declarant.support@dynmapsi.local", "Déclarant support", PRESETS.support],
+    ];
     console.log("\nComptes de test DynMapSI (mots de passe affichés une seule fois) :\n");
-    for (const role of roles) {
-      const email = `test.${role}@dynmapsi.local`;
-      const r = await upsertLocal(email, `Test ${ROLE_FR[role]}`, role, { mustChange: false, isTest: true });
-      console.log(`  ${ROLE_FR[role].padEnd(22)} ${email.padEnd(30)} ${r.temp}`);
+    for (const [role, email, label, scopes] of accounts) {
+      const r = await upsertLocal(email, `Test ${label}`, role, { mustChange: false, isTest: true, scopes });
+      console.log(`  ${label.padEnd(22)} ${email.padEnd(40)} ${r.temp}`);
     }
     console.log("\nÀ désactiver après les tests :  node src/cli.js desactiver-tests\n");
   } else if (cmd === "reinitialiser") {

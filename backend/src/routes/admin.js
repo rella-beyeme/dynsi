@@ -5,6 +5,10 @@ import { requireRole, ROLES, ROLE_NAMES } from "../security.js";
 import { hashPassword, generatePassword } from "../auth/password.js";
 import { tx } from "../db.js";
 import { cleanFields } from "./data.js";
+import { cleanScopes, effectiveScopes } from "../scopes.js";
+
+const SCOPE_FR = { solutions: "Solutions", cartographie: "Cartographie", flux: "Flux et interfaces", infra: "Infrastructure", parc: "Parc & PRA", arrivees: "Arrivées" };
+const scopesText = (s) => Object.entries(s || {}).map(([k, v]) => `${SCOPE_FR[k] || k} (${v === "write" ? "modification" : "consultation"})`).join(", ") || "aucun";
 
 const ACTION_FR = { login: "connexion", logout: "déconnexion", login_failed: "échec de connexion", login_refused: "connexion refusée", password_changed: "mot de passe changé", password_failed: "échec changement de mot de passe", account_created: "compte créé", password_reset: "mot de passe réinitialisé" };
 export const adminRouter = express.Router();
@@ -12,9 +16,10 @@ adminRouter.use(requireRole("admin"));
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
 adminRouter.get("/users", wrap(async (req, res) => {
-  res.json((await q(`SELECT id, username, auth_source, display_name, email, role, role_locked, active, last_login_at, created_at,
-      must_change_password, is_test, (locked_until IS NOT NULL AND locked_until > now()) AS locked
-    FROM app_user ORDER BY active DESC, display_name`)).rows);
+  const rows = (await q(`SELECT id, username, auth_source, display_name, email, role, role_locked, active, last_login_at, created_at,
+      must_change_password, is_test, (locked_until IS NOT NULL AND locked_until > now()) AS locked, scopes, scopes_groups
+    FROM app_user ORDER BY active DESC, display_name`)).rows;
+  res.json(rows.map((r) => ({ ...r, effective_scopes: r.role === "declarant" ? effectiveScopes(r) : undefined })));
 }));
 
 /** Seul un super administrateur gère les comptes administrateurs et super administrateurs. */
@@ -33,11 +38,11 @@ adminRouter.post("/users/local", wrap(async (req, res) => {
   if ((await q("SELECT 1 FROM app_user WHERE auth_source='local' AND lower(username)=$1", [email])).rowCount) return res.status(409).json({ error: "Un compte local existe déjà avec cet e-mail" });
   const temp = generatePassword();
   const u = (await q(
-    `INSERT INTO app_user (username, auth_source, display_name, email, role, role_locked, password_hash, must_change_password, is_test)
-     VALUES ($1,'local',$2,$1,$3,true,$4,true,$5) RETURNING id, username, display_name, role`,
-    [email, name, role, await hashPassword(temp), !!b.is_test]
+    `INSERT INTO app_user (username, auth_source, display_name, email, role, role_locked, password_hash, must_change_password, is_test, scopes)
+     VALUES ($1,'local',$2,$1,$3,true,$4,true,$5,$6) RETURNING id, username, display_name, role`,
+    [email, name, role, await hashPassword(temp), !!b.is_test, role === "declarant" ? cleanScopes(b.scopes) : {}]
   )).rows[0];
-  await audit(req, "account_created", "app_user", u.id, { text: `Compte local, rôle ${role}${b.is_test ? " (test)" : ""}` }, name);
+  await audit(req, "account_created", "app_user", u.id, { text: `Compte local, rôle ${role}${role === "declarant" ? `, périmètres : ${scopesText(effectiveScopes({ scopes: cleanScopes(b.scopes) }))}` : ""}${b.is_test ? " (test)" : ""}` }, name);
   res.status(201).json({ ...u, temporary_password: temp });
 }));
 
@@ -64,10 +69,13 @@ adminRouter.patch("/users/:id", wrap(async (req, res) => {
   if (!canManage(req.session.user, before.role, role)) return res.status(403).json({ error: "Seul un super administrateur peut modifier un compte administrateur" });
   const locked = typeof b.role_locked === "boolean" ? b.role_locked : before.role_locked;
   const active = typeof b.active === "boolean" ? b.active : before.active;
-  const u = (await q("UPDATE app_user SET role=$2, role_locked=$3, active=$4 WHERE id=$1 RETURNING *", [id, role, locked, active])).rows[0];
+  // Périmètres cochés à la main (déclarants) : gardés d'une connexion à l'autre
+  const scopes = b.scopes !== undefined ? cleanScopes(b.scopes) : before.scopes || {};
+  const u = (await q("UPDATE app_user SET role=$2, role_locked=$3, active=$4, scopes=$5 WHERE id=$1 RETURNING *", [id, role, locked, active, scopes])).rows[0];
   if (!active) await q(`DELETE FROM "session" WHERE sess->'user'->>'id' = $1`, [String(id)]);
-  await audit(req, "droits", "app_user", id, { text: `rôle ${before.role}→${role}, figé ${locked}, actif ${active}`, before: { role: before.role, role_locked: before.role_locked, active: before.active } }, u.display_name || u.username);
-  res.json(u);
+  const scopeChange = JSON.stringify(before.scopes || {}) !== JSON.stringify(scopes) ? `, périmètres : ${scopesText(before.scopes)} → ${scopesText(scopes)}` : "";
+  await audit(req, "droits", "app_user", id, { text: `rôle ${before.role}→${role}, figé ${locked}, actif ${active}${scopeChange}`, before: { role: before.role, role_locked: before.role_locked, active: before.active, scopes: before.scopes } }, u.display_name || u.username);
+  res.json({ ...u, effective_scopes: u.role === "declarant" ? effectiveScopes(u) : undefined });
 }));
 
 /** Journal complet (connexions incluses), filtrable, exportable. */
@@ -100,7 +108,7 @@ adminRouter.get("/audit", wrap(async (req, res) => {
 // Reprise d'un export (démonstration utilisée en atelier, autre instance).
 // Objets et liens seulement ; un objet existant est mis à jour (même id).
 // ---------------------------------------------------------------------
-const IMPORT_TYPES = ["application", "process", "infra", "data", "flow", "actor", "site", "vendor", "risk"];
+const IMPORT_TYPES = ["application", "process", "infra", "data", "flow", "actor", "site", "vendor", "risk", "device", "profile", "arrival"];
 const IMPORT_REL = ["supports", "hosted_on", "depends_on", "uses_data", "located_at", "responsible", "provided_by"];
 const IMPORT_ID = /^[a-z]{2,6}-[A-Za-z0-9_-]{1,60}$/;
 

@@ -1,9 +1,11 @@
 import React, { useMemo, useState } from "react";
 import { byType, useStore } from "../model/store";
-import { DEVICE_KINDS, DEVICE_STATUS, PRA_NEEDS, TYPES, fieldsFor } from "../model/schema";
+import { DEVICE_STATUS, PRA_NEEDS, TYPES, fieldsFor } from "../model/schema";
+import { deviceKinds } from "../model/catalog";
 import { praPlan, qty, stock } from "../model/infra";
 import { Badge, Btn, Card, Empty, EntityLink, Icon, Stat, fmtValue, openEntity } from "../ui/kit";
 import { ImportModal } from "./Referential";
+import FleetGrid from "./FleetGrid";
 
 // =====================================================================
 // Parc & PRA : combien de postes, de PC cyber, de téléphones, où, dans quel
@@ -15,20 +17,24 @@ const STATUS_COLOR: Record<string, string> = { "En stock": "#018752", Attribué:
 export default function Fleet() {
   const db = useStore((s) => s.db);
   const canWrite = useStore((s) => s.canWrite);
-  const [tab, setTab] = useState<"parc" | "pra">("parc");
+  const [tab, setTab] = useState<"parc" | "tableau" | "pra">("parc");
   const [kind, setKind] = useState("");
   const [status, setStatus] = useState("");
   const [site, setSite] = useState("");
   const [q, setQ] = useState("");
   const [importOpen, setImportOpen] = useState(false);
+  const [lifeOnly, setLifeOnly] = useState(false);
   const devices = byType(db, "device");
   const sites = byType(db, "site");
   const defs = fieldsFor("device").filter((d) => d.list);
 
+  // Cycle de vie : garanties qui se terminent et renouvellements prévus dans les 3 mois
+  const soon = (v?: string) => !!v && new Date(v).getTime() - Date.now() < 90 * 864e5;
+  const lifecycle = devices.filter((d) => d.f.status !== "Réformé" && (soon(d.f.warrantyEnd) || soon(d.f.renewalDate)));
   const rows = useMemo(() => {
     const n = q.toLowerCase();
-    return devices.filter((d) => (!kind || d.f.kind === kind) && (!status || d.f.status === status) && (!site || d.f.site === site) && (!n || d.name.toLowerCase().includes(n) || String(d.f.assignedTo || "").toLowerCase().includes(n) || String(d.f.serial || "").toLowerCase().includes(n)));
-  }, [devices, kind, status, site, q]);
+    return devices.filter((d) => (!lifeOnly || lifecycle.includes(d)) && (!kind || d.f.kind === kind) && (!status || d.f.status === status) && (!site || d.f.site === site) && (!n || d.name.toLowerCase().includes(n) || String(d.f.assignedTo || "").toLowerCase().includes(n) || String(d.f.serial || "").toLowerCase().includes(n) || String(d.f.inventoryNumber || "").toLowerCase().includes(n)));
+  }, [devices, kind, status, site, q, lifeOnly]);
 
   const inStock = stock(db, (d) => d.f.status === "En stock");
   const cyber = devices.filter((d) => String(d.f.kind).startsWith("PC cyber"));
@@ -48,7 +54,7 @@ export default function Fleet() {
               Importer (Excel/CSV)
             </Btn>
             <Btn kind="primary" icon="Plus" onClick={() => (window as any).__create("device", { status: "En stock" })}>
-              Matériel
+              Nouveau matériel
             </Btn>
           </div>
         )}
@@ -58,6 +64,7 @@ export default function Fleet() {
         <Stat label="Matériel recensé" value={devices.reduce((s, d) => s + qty(d), 0)} sub={`${devices.length} fiche(s), lots compris`} icon="Laptop" tone="#0f172a" />
         <Stat label="PC cyber" value={cyber.reduce((s, d) => s + qty(d), 0)} sub={`${cyber.filter((d) => d.f.kind === "PC cyber « Internet »").reduce((s, d) => s + qty(d), 0)} « Internet » · ${cyber.filter((d) => d.f.kind === "PC cyber « réseau »").reduce((s, d) => s + qty(d), 0)} « réseau »`} icon="ShieldCheck" />
         <Stat label="En stock" value={inStock.reduce((s, [, n]) => s + n, 0)} sub={inStock.filter(([, n]) => n).map(([k, n]) => `${n} ${k}`).slice(0, 3).join(" · ") || "rien en stock"} icon="Box" />
+        <Stat label="Garantie ou renouvellement" value={lifecycle.length} sub="dans les 3 mois (ou dépassé)" icon="CalendarX" tone={lifecycle.length ? "#d97706" : undefined} onClick={() => (setTab("parc"), setQ(""), setLifeOnly(true))} />
         <Stat label="Manque pour le PRA" value={missing} sub={`${plan.lines.length} besoin(s) déclarés sur les sites`} icon="TriangleAlert" tone={missing ? "#EF3125" : undefined} onClick={() => setTab("pra")} />
       </div>
 
@@ -65,21 +72,26 @@ export default function Fleet() {
         <button className={tab === "parc" ? "on" : ""} onClick={() => setTab("parc")}>
           Parc matériel <span className="cnt">{devices.length}</span>
         </button>
+        {canWrite("device") && (
+          <button className={tab === "tableau" ? "on" : ""} onClick={() => setTab("tableau")}>
+            Saisie en tableau
+          </button>
+        )}
         <button className={tab === "pra" ? "on" : ""} onClick={() => setTab("pra")}>
           Besoins en cas de PRA <span className="cnt">{plan.lines.length}</span>
         </button>
       </div>
 
-      {tab === "parc" && (
+      {(tab === "parc" || tab === "tableau") && (
         <>
           <div className="toolbar">
             <div className="input-icon">
               <Icon name="Search" size={15} />
-              <input placeholder="Nom, personne, numéro de série…" value={q} onChange={(e) => setQ(e.target.value)} />
+              <input placeholder="Nom, personne, n° de série ou d'inventaire…" value={q} onChange={(e) => setQ(e.target.value)} />
             </div>
             <select value={kind} onChange={(e) => setKind(e.target.value)}>
               <option value="">Type : tous</option>
-              {DEVICE_KINDS.map((k) => (
+              {deviceKinds().map((k) => (
                 <option key={k}>{k}</option>
               ))}
             </select>
@@ -97,9 +109,17 @@ export default function Fleet() {
                 </option>
               ))}
             </select>
+            {lifeOnly && (
+              <button className="chip on" onClick={() => setLifeOnly(false)}>
+                Garantie ou renouvellement proche ×
+              </button>
+            )}
             <span className="grow" />
-            <span className="muted small">{rows.reduce((s, d) => s + qty(d), 0)} matériel(s)</span>
+            <span className="muted small">{rows.reduce((s, d) => s + qty(d), 0)} matériel(s) · les serveurs et équipements réseau sont dans « Capacité des serveurs »</span>
           </div>
+          {tab === "tableau" ? (
+            <FleetGrid devices={rows} />
+          ) : (
           <div className="card">
             {rows.length === 0 ? (
               <Empty icon="Laptop" title="Aucun matériel">
@@ -120,7 +140,7 @@ export default function Fleet() {
                     <tr key={d.id} className="clickable" onClick={() => openEntity(d.id)}>
                       <td>
                         <b>{d.name}</b>
-                        {d.f.serial && <div className="muted small mono">{d.f.serial}</div>}
+                        {(d.f.serial || d.f.inventoryNumber) && <div className="muted small mono">{[d.f.inventoryNumber, d.f.serial].filter(Boolean).join(" · ")}</div>}
                       </td>
                       {defs.map((c) => (
                         <td key={c.key}>{c.key === "status" ? <Badge color={STATUS_COLOR[d.f.status] || "#64748b"}>{d.f.status || "—"}</Badge> : c.key === "quantity" ? qty(d) : fmtValue(c, d.f[c.key], db)}</td>
@@ -131,6 +151,7 @@ export default function Fleet() {
               </table>
             )}
           </div>
+          )}
         </>
       )}
 

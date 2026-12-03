@@ -44,7 +44,11 @@ Successeur de DynDraw : le dessin n'est plus la base de données. Chaque forme d
   - lecture seule pour les lecteurs ;
   - une flèche entre deux étapes de processus devient un lien « puis ».
 - **Veille du marché (DSI) :** alternatives à une solution, via le serveur IA s'il est configuré.
-- **Infrastructure (DSI et équipe infra) :**
+- **Déclarants à périmètres :**
+  - l'administrateur ouvre à chaque déclarant la cartographie, les flux et interfaces, l'infrastructure, le parc & PRA ou les arrivées, en consultation ou en modification ;
+  - quatre modèles (référent métier, équipe infra, équipe dev, support) ;
+  - le serveur n'envoie que les données des périmètres ouverts, et jamais les coûts ni les contrats.
+- **Infrastructure (DSI et déclarants ayant ce périmètre) :**
   - capacité des serveurs : serveur physique, VM et solutions, avec ce qui reste ;
   - parc matériel et besoins PRA par site ;
   - arrivées : profil de poste, matériel pris dans le stock, demandes envoyées à la bonne personne, import Silae en CSV.

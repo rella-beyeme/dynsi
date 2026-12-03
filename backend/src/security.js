@@ -1,10 +1,9 @@
 import { q } from "./db.js";
+import { effectiveScopes, writableTypes } from "./scopes.js";
 import { config } from "./config.js";
 
-export const ROLES = { superadmin: 5, admin: 4, editor: 3, infra: 2, business: 2, declarant: 1, reader: 1 };
-export const ROLE_NAMES = ["superadmin", "admin", "editor", "infra", "business", "declarant", "reader"];
-/** L'équipe infrastructure (Lionel) gère les serveurs, les sites, le parc et les arrivées. */
-export const INFRA_TYPES = ["infra", "site", "device", "profile", "arrival"];
+export const ROLES = { superadmin: 5, admin: 4, editor: 3, business: 2, declarant: 1, reader: 1 };
+export const ROLE_NAMES = ["superadmin", "admin", "editor", "business", "declarant", "reader"];
 /** Le rôle « Contributeur métier » n'écrit que dans la couche métier (cf. échange prestataire). */
 export const BUSINESS_TYPES = ["process", "actor", "data"];
 export const BUSINESS_RELATIONS = ["supports", "responsible", "uses_data"];
@@ -14,14 +13,16 @@ export async function requireAuth(req, res, next) {
   const s = req.session?.user;
   if (!s) return res.status(401).json({ error: "Non connecté" });
   try {
-    const u = (await q("SELECT id, role, active, must_change_password FROM app_user WHERE id=$1", [s.id])).rows[0];
+    const u = (await q("SELECT id, role, active, must_change_password, scopes, scopes_groups FROM app_user WHERE id=$1", [s.id])).rows[0];
     if (!u || !u.active) {
       req.session.destroy(() => {});
       return res.status(401).json({ error: "Compte désactivé" });
     }
     // Mot de passe provisoire : rien d'autre n'est accessible tant qu'il n'est pas changé
     if (u.must_change_password) return res.status(403).json({ error: "Changez votre mot de passe provisoire pour continuer.", code: "PASSWORD_CHANGE" });
+    // Rôle et périmètres relus à chaque requête : un changement de droits s'applique tout de suite
     s.role = u.role;
+    s.scopes = u.role === "declarant" ? effectiveScopes(u) : undefined;
     next();
   } catch (e) {
     next(e);
@@ -33,8 +34,8 @@ export const requireRole = (min) => (req, res, next) =>
 
 export function canWriteType(user, type) {
   if (ROLES[user.role] >= ROLES.editor) return true;
-  if (user.role === "declarant") return type === "application"; // créer et modifier les fiches Solution (suppression : ses déclarations en attente)
-  if (user.role === "infra") return INFRA_TYPES.includes(type);
+  // Déclarant : les fiches Solution, plus les types de ses périmètres ouverts en modification
+  if (user.role === "declarant") return writableTypes(user.scopes || { solutions: "write" }).has(type);
   return user.role === "business" && BUSINESS_TYPES.includes(type);
 }
 

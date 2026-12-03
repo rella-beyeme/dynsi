@@ -118,6 +118,12 @@ const INFRA: H = {
   serial: "Numéro de série du constructeur, utile pour la garantie.",
   warrantyEnd: "Date de fin de la garantie ou du contrat de support matériel.",
   warrantyContract: "Lien vers le contrat de garantie ou de support.",
+  gpuModel: "Nombre et modèle des cartes graphiques. Ex. « 4 × NVIDIA L40S ».",
+  gpuMemGb: "Mémoire graphique totale, toutes cartes comprises. Ex. 4 cartes de 48 Go = 192.",
+  location: "Où il est rangé. Ex. « DC1 · baie B3 · U12 ».",
+  adminIp: "Adresse de la carte d'administration à distance (iDRAC chez Dell, iLO chez HPE).",
+  inventoryNumber: "Numéro d'inventaire Dyneff collé sur le matériel.",
+  hardwareType: "Le type choisi dans le catalogue du matériel à l'ajout.",
 };
 
 const DATA: H = {
@@ -191,17 +197,36 @@ const RISK: H = {
 };
 
 const DEVICE: H = {
-  name: "Un nom pour retrouver le matériel. Ex. « PC portable Dell 5440 », ou pour un lot en stock « Lot PC cyber réseau Narbonne ».",
+  name: "Se compose tout seul (type – site – n° de série) si on le laisse vide. Ex. « PC portable – Narbonne – 5CG3410142 », « Lot de 10 PC portable – Siège ».",
   kind: "Le type de matériel. Les PC cyber sont préparés soit pour Internet, soit pour le réseau Dyneff.",
   status: "En stock : disponible. Attribué : remis à une personne. Réservé PRA : mis de côté pour le plan de reprise. En réparation. Réformé : sorti du parc.",
   quantity: "Pour un lot identique en stock (ex. 10 PC neufs). Laisser vide pour un matériel unique.",
   site: "Où se trouve le matériel.",
   assignedTo: "La personne qui a le matériel.",
   assignedArrival: "L'arrivée pour laquelle le matériel a été remis.",
-  model: "Marque et modèle.",
-  serial: "Numéro de série.",
-  purchaseDate: "Date d'achat.",
-  warrantyEnd: "Fin de garantie.",
+  model: "Marque et modèle. Ex. « Dell Latitude 5440 ».",
+  serial: "Numéro de série, sous le matériel ou sur le bon de livraison. Ex. 5CG3410142.",
+  purchaseDate: "Date d'achat (facture).",
+  warrantyEnd: "Fin de garantie du constructeur : DynMapSI prévient 3 mois avant.",
+  inventoryNumber: "Numéro collé sur le matériel. Proposé automatiquement si un préfixe est réglé dans Paramètres → Types de matériel.",
+  supplier: "Où le matériel a été acheté. Ex. « Dell », « Bechtle ».",
+  purchasePrice: "Prix d'achat HT. Visible de la DSI seulement.",
+  renewalDate: "Quand le remplacer. DynMapSI prévient 3 mois avant.",
+  hostname: "Nom du poste sur le réseau. Ex. DYNWS914.",
+  os: "Système installé.",
+  bitlocker: "Le disque est-il chiffré ? Obligatoire pour un portable.",
+  phoneNumber: "Numéro de la ligne. Ex. 06 12 34 56 78.",
+  carrier: "Opérateur de la ligne.",
+  imei: "Composer *#06# sur le téléphone pour l'afficher.",
+  mdm: "Le téléphone est-il géré par Intune (effacement à distance possible) ?",
+  ip: "Adresse IP fixe, s'il en a une.",
+  ports: "Nombre de ports réseau.",
+  firmware: "Version du logiciel embarqué (firmware).",
+  eos: "Date après laquelle le constructeur ne publie plus de correctifs.",
+  monetics: "Référence du contrat monétique (terminal de paiement, caisse).",
+  rentalContract: "Référence du contrat de location ou de maintenance (imprimantes).",
+  reformDate: "Date de sortie du parc.",
+  reformReason: "Pourquoi il est sorti du parc. La raison « Vol ou perte » appelle une déclaration.",
 };
 
 const PROFILE: H = {
@@ -210,6 +235,7 @@ const PROFILE: H = {
   applications: "Les solutions auxquelles ouvrir un accès.",
   otherAccess: "Les autres accès à prévoir : dossiers partagés, badge, véhicule, carte carburant…",
   silaeJobs: "Les intitulés d'emploi de Silae qui correspondent à ce profil, séparés par des virgules. Ils servent à reconnaître le profil lors de l'import des arrivées.",
+  handlers: "Pour chaque tâche, la personne qui s'en occupe et l'adresse où envoyer la demande. Ex. « Fournir le téléphone → Céline ». Ajoutez une ligne du même nom qu'un accès (ex. « Carte carburant ») pour l'envoyer à quelqu'un d'autre.",
   handlerDevices: "La personne ou l'équipe qui prépare le matériel. Ex. « Support informatique ».",
   handlerDevicesEmail: "Adresse à laquelle envoyer la demande de matériel.",
   handlerPhone: "La personne qui fournit le téléphone. Ex. « Céline ».",
@@ -225,7 +251,8 @@ const ARRIVAL: H = {
   job: "L'intitulé d'emploi tel qu'il vient de Silae.",
   team: "La direction ou l'équipe qu'elle rejoint.",
   site: "Le site où elle travaillera.",
-  manager: "Son responsable.",
+  manager: "Son responsable, cité dans les demandes envoyées.",
+  notes: "Ce qu'il faut savoir pour préparer l'arrivée. Ex. « télétravail la première semaine ».",
   origin: "Saisie à la main, ou importée depuis un export Silae.",
   status: "À préparer, en cours, prêt, arrivé. Passe à « Prêt » quand toutes les tâches sont faites.",
 };

@@ -1,6 +1,7 @@
 import express from "express";
 import rateLimit from "express-rate-limit";
 import { config } from "../config.js";
+import { PRESETS } from "../scopes.js";
 import { audit } from "../audit.js";
 import { q } from "../db.js";
 import * as entra from "./entra.js";
@@ -35,9 +36,13 @@ authRouter.get("/providers", (req, res) => {
   res.json({ entra: config.entra.enabled, ad: config.ldap.enabled, local: config.localAuth, dev: config.devLogin, adDomain: config.ldap.domain || null });
 });
 
-authRouter.get("/me", (req, res) => {
-  if (!req.session.user) return res.status(401).json({ error: "Non connecté" });
-  res.json(req.session.user);
+authRouter.get("/me", async (req, res) => {
+  const s = req.session.user;
+  if (!s) return res.status(401).json({ error: "Non connecté" });
+  // Rôle et périmètres relus en base : un changement fait par un administrateur s'applique au rechargement
+  const u = (await q("SELECT * FROM app_user WHERE id=$1", [s.id]).catch(() => ({ rows: [] }))).rows[0];
+  if (u?.active) Object.assign(s, { role: u.role, scopes: sessionUser(u).scopes });
+  res.json(s);
 });
 
 // ---- Entra ID (SSO Windows / Microsoft 365) ----
@@ -159,12 +164,14 @@ async function adLogin(req, res, username, password) {
 // ---- Connexion de démonstration (jamais en production) ----
 authRouter.post("/dev/login", async (req, res) => {
   if (!config.devLogin) return res.status(404).end();
-  const role = ["superadmin", "admin", "editor", "infra", "business", "declarant", "reader"].includes(req.body?.role) ? req.body.role : "reader";
-  const names = { superadmin: "Super administrateur (démo)", admin: "Rémi (Méthodes & Process)", editor: "Raphaël (DSI)", infra: "Lionel (Infrastructure)", business: "Contributeur Qualité", declarant: "Référent GazElec (déclarant)", reader: "Lecteur" };
+  const role = ["superadmin", "admin", "editor", "business", "declarant", "reader"].includes(req.body?.role) ? req.body.role : "reader";
+  const preset = role === "declarant" && PRESETS[req.body?.preset] ? req.body.preset : "";
+  const names = { superadmin: "Super administrateur (démo)", admin: "Rémi (Méthodes & Process)", editor: "Raphaël (DSI)", business: "Contributeur Qualité", declarant: "Référent GazElec (déclarant)", reader: "Lecteur" };
+  const presetNames = { infra: "Lionel (déclarant infra)", dev: "Équipe dev (déclarant)", support: "Support (déclarant arrivées)" };
   const r = await q(
-    `INSERT INTO app_user (username, auth_source, display_name, role, last_login_at) VALUES ($1,'dev',$2,$3, now())
-     ON CONFLICT (auth_source, username) DO UPDATE SET role=EXCLUDED.role, last_login_at=now() RETURNING *`,
-    [`demo.${role}`, names[role], role]
+    `INSERT INTO app_user (username, auth_source, display_name, role, scopes, last_login_at) VALUES ($1,'dev',$2,$3,$4, now())
+     ON CONFLICT (auth_source, username) DO UPDATE SET role=EXCLUDED.role, scopes=EXCLUDED.scopes, last_login_at=now() RETURNING *`,
+    [`demo.${role}${preset ? "." + preset : ""}`, presetNames[preset] || names[role], role, preset ? PRESETS[preset] : {}]
   );
   await openSession(req, r.rows[0]);
   await audit(req, "login", "app_user", r.rows[0].id, { source: "dev" }, names[role]);

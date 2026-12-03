@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { byType, useStore } from "../model/store";
 import type { Entity } from "../model/types";
-import { arrivalTasks, profileForJob, qty, type ArrivalTask } from "../model/infra";
+import { arrivalStatus, arrivalTasks, profileForJob, profileHandlers, qty, type ArrivalTask } from "../model/infra";
 import { parseCSV } from "../model/discovery";
 import { Badge, Bar, Btn, Card, Empty, EntityLink, Icon, Modal, Stat, fmtDate, openEntity } from "../ui/kit";
 import { go } from "../ui/nav";
@@ -80,7 +80,7 @@ export default function Arrivals() {
                     <div className="grow">
                       <div className="row gap-s">
                         <b>{a.name}</b>
-                        <Badge color={STATUS_COLOR[a.f.status] || "#64748b"}>{a.f.status || "À préparer"}</Badge>
+                        <Badge color={STATUS_COLOR[arrivalStatus(db, a)] || "#64748b"}>{arrivalStatus(db, a)}</Badge>
                       </div>
                       <div className="muted small">
                         {a.f.startDate ? `arrive le ${fmtDate(a.f.startDate)}` : "date à préciser"} · {db.entities[a.f.profile]?.name || <span style={{ color: "#EF3125" }}>profil à choisir</span>}
@@ -109,6 +109,7 @@ export default function Arrivals() {
                   <span className="grow" />
                   <span className="muted small">
                     {(p.f.devices || []).join(", ") || "aucun matériel"} · {(p.f.applications || []).length} accès
+                    {profileHandlers(p).some((h) => h.person) ? ` · par ${[...new Set(profileHandlers(p).filter((h) => h.person).map((h) => h.person))].join(", ")}` : " · qui s'en occupe : à préciser"}
                   </span>
                 </li>
               ))}
@@ -171,14 +172,16 @@ function ArrivalDetail({ a }: { a: Entity }) {
           <Icon name="UserPlus" size={15} /> {a.name}
         </button>
       }
-      actions={<Badge color={STATUS_COLOR[a.f.status] || "#64748b"}>{a.f.status || "À préparer"}</Badge>}
+      actions={<Badge color={STATUS_COLOR[arrivalStatus(db, a)] || "#64748b"}>{arrivalStatus(db, a)}</Badge>}
     >
       <div className="muted small mb">
         {a.f.startDate ? `Arrive le ${fmtDate(a.f.startDate)}` : "Date à préciser"}
         {profile ? <> · profil <EntityLink e={profile} /></> : " · aucun profil : ouvrez la fiche pour en choisir un"}
         {a.f.team && db.entities[a.f.team] ? ` · ${db.entities[a.f.team].name}` : ""}
         {a.f.origin === "Import Silae" ? " · importée de Silae" : ""}
+        {a.f.manager ? ` · manager : ${a.f.manager}` : ""}
       </div>
+      {a.f.notes && <div className="callout mb small"><Icon name="Info" size={15} /> {a.f.notes}</div>}
       {groups.map(([g, ts]) =>
         ts.length ? (
           <div key={g} className="mb">

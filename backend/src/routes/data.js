@@ -7,6 +7,7 @@ import { q, tx } from "../db.js";
 import { audit } from "../audit.js";
 import { ROLES, BUSINESS_RELATIONS, DECLARANT_RELATIONS, canWriteType, ownPending, requireRole } from "../security.js";
 import { config } from "../config.js";
+import { canDrawScope, canSeeMap, keepDsi, readableTypes, stripDsi } from "../scopes.js";
 import { runConnector } from "../connectors/index.js";
 
 export const dataRouter = express.Router();
@@ -72,6 +73,16 @@ function markForReview(fields, u, changed) {
 }
 
 /** Liste blanche des champs : clés simples, valeurs scalaires ou listes de chaînes. */
+/** Profil de poste : « tâche → personne qui s'en occupe → e-mail » */
+function cleanHandlers(v) {
+  if (!Array.isArray(v) || v.length > 30) throw new HttpError(400, "Valeur invalide pour « handlers »");
+  const s = (x, n) => (typeof x === "string" ? x.trim().slice(0, n) : "");
+  return v
+    .filter((h) => h && typeof h === "object" && !Array.isArray(h))
+    .map((h) => ({ task: s(h.task, 120), person: s(h.person, 120), email: s(h.email, 200) }))
+    .filter((h) => h.task);
+}
+
 export function cleanFields(f) {
   if (f == null) return {};
   if (typeof f !== "object" || Array.isArray(f)) throw new HttpError(400, "Champs invalides");
@@ -80,6 +91,7 @@ export function cleanFields(f) {
     if (!KEY_RE.test(k)) throw new HttpError(400, `Champ « ${k} » invalide`);
     if (v === undefined || v === null || v === "") continue;
     if (k === "alternatives") out[k] = cleanAlternatives(v);
+    else if (k === "handlers") out[k] = cleanHandlers(v);
     else if (typeof v === "string") out[k] = v.slice(0, 4000);
     else if (typeof v === "number" && Number.isFinite(v)) out[k] = v;
     else if (typeof v === "boolean") out[k] = v;
@@ -97,7 +109,7 @@ const mapEntity = (r) => ({ id: r.id, type: r.type, name: r.name, code: r.code |
 // Chargement initial : l'état complet (quelques milliers d'objets au plus)
 // ---------------------------------------------------------------------
 dataRouter.get("/bootstrap", wrap(async (req, res) => {
-  const [ents, rels, fws, reqs, asm, srcs, disc, ans, dgs, revs, views, aud, cfs] = await Promise.all([
+  const [ents, rels, fws, reqs, asm, srcs, disc, ans, dgs, revs, views, aud, cfs, sets] = await Promise.all([
     q("SELECT * FROM entity"),
     q("SELECT id, kind, from_id, to_id, role FROM relation"),
     q("SELECT * FROM framework ORDER BY id"),
@@ -111,7 +123,26 @@ dataRouter.get("/bootstrap", wrap(async (req, res) => {
     q("SELECT * FROM saved_view ORDER BY created_at DESC"),
     q(`SELECT * FROM audit_log WHERE action NOT IN ('login','logout','login_failed','login_refused') ORDER BY at DESC LIMIT 500`),
     q("SELECT * FROM custom_field"),
+    q("SELECT key, value FROM app_setting"),
   ]);
+  // Déclarant : seulement les données de ses périmètres, sans les coûts ni les contrats
+  const u = user(req);
+  if (u.role === "declarant") {
+    const sc = u.scopes || { solutions: "write" };
+    const readable = readableTypes(sc);
+    ents.rows = ents.rows.filter((r) => readable.has(r.type)).map((r) => ({ ...r, fields: stripDsi(r.fields) }));
+    const seen = new Set(ents.rows.map((r) => r.id));
+    rels.rows = rels.rows.filter((r) => seen.has(r.from_id) && seen.has(r.to_id));
+    for (const x of [reqs, asm, srcs, disc, ans]) x.rows = [];
+    fws.rows = [];
+    if (!canSeeMap(sc)) {
+      dgs.rows = [];
+      revs.rows = [];
+      views.rows = [];
+    }
+    aud.rows = aud.rows.filter((a) => a.target_id && seen.has(a.target_id));
+  }
+
   const vendorAnswers = {};
   for (const a of ans.rows) (vendorAnswers[a.vendor_id] ||= []).push({ questionId: a.question_id, answer: a.answer, evidence: a.evidence || undefined });
   const revByDiagram = {};
@@ -135,6 +166,7 @@ dataRouter.get("/bootstrap", wrap(async (req, res) => {
     views: views.rows.map((v) => ({ ...v.params, id: v.id, name: v.name, createdBy: v.created_by, createdAt: v.created_at })),
     audit: aud.rows.map((a) => ({ id: String(a.id), at: a.at, by: a.username || "Système", action: ACTION_FR[a.action] || a.action, target: a.target_label || a.target_id || "", targetType: a.target_type || undefined, targetId: a.target_id || undefined, detail: a.detail?.text || undefined })),
     customFields: Object.fromEntries(cfs.rows.map((c) => [c.entity_type, c.fields])),
+    settings: Object.fromEntries(sets.rows.filter((r) => SETTINGS.includes(r.key)).map((r) => [r.key, r.value])),
   });
 }));
 
@@ -150,7 +182,7 @@ dataRouter.put("/entities/:id", wrap(async (req, res) => {
   const name = str(b.name, 200)?.trim();
   if (!name) throw new HttpError(400, "Le nom est obligatoire");
   const code = str(b.code, 50)?.trim().toUpperCase() || null;
-  const fields = cleanFields(b.f ?? b.fields);
+  let fields = cleanFields(b.f ?? b.fields);
   for (const k of SERVER_FIELDS) delete fields[k];
   const u = user(req);
   if (b.type === "flow" && (!fields.source || !fields.target)) throw new HttpError(400, "Un flux doit avoir une source et une destination");
@@ -158,6 +190,9 @@ dataRouter.put("/entities/:id", wrap(async (req, res) => {
 
   const out = await tx(async (c) => {
     const before = (await c.query("SELECT * FROM entity WHERE id=$1 FOR UPDATE", [id])).rows[0];
+    if (before && before.type !== b.type) throw new HttpError(409, "Cet identifiant est déjà utilisé par un autre type d'objet");
+    // Coûts et contrats réservés à la DSI : un déclarant ne les voit pas, ses envois sont ignorés
+    if (u.role === "declarant") fields = keepDsi(fields, before?.fields || {});
     if (before && before.type !== b.type) throw new HttpError(409, "Le type d'un objet ne peut pas changer");
     if (before && !canWriteType(u, before.type)) throw new HttpError(403, "Droits insuffisants");
     if (b.type === "application") {
@@ -197,7 +232,7 @@ dataRouter.put("/entities/:id", wrap(async (req, res) => {
     }
     return row;
   });
-  res.json(mapEntity(out));
+  res.json(mapEntity(u.role === "declarant" ? { ...out, fields: stripDsi(out.fields) } : out));
 }));
 
 function pick(row, keys) {
@@ -211,7 +246,7 @@ dataRouter.delete("/entities/:id", wrap(async (req, res) => {
     const e = (await c.query("SELECT * FROM entity WHERE id=$1 FOR UPDATE", [req.params.id])).rows[0];
     if (!e) throw new HttpError(404, "Objet introuvable");
     if (!canWriteType(user(req), e.type)) throw new HttpError(403, "Droits insuffisants");
-    if (user(req).role === "declarant" && !ownPending(user(req), e)) throw new HttpError(403, "Seules vos déclarations en attente peuvent être retirées");
+    if (user(req).role === "declarant" && e.type === "application" && !ownPending(user(req), e)) throw new HttpError(403, "Seules vos déclarations en attente peuvent être retirées");
     // Références dans les champs (flux, risques, rattachements)
     const refs = (await c.query("SELECT id, type, fields FROM entity WHERE id<>$1 AND fields::text LIKE $2", [e.id, `%"${e.id}"%`])).rows;
     for (const r of refs) {
@@ -333,16 +368,18 @@ dataRouter.post("/relations", wrap(async (req, res) => {
   const meta = RELATIONS[kind];
   if (!meta) throw new HttpError(400, "Type de lien inconnu");
   const u = user(req);
-  if (ROLES[u.role] < ROLES.editor && !(u.role === "business" && BUSINESS_RELATIONS.includes(kind)) && !(u.role === "declarant" && DECLARANT_RELATIONS.includes(kind)))
+  if (ROLES[u.role] < ROLES.editor && !(u.role === "business" && BUSINESS_RELATIONS.includes(kind)) && u.role !== "declarant")
     throw new HttpError(403, "Droits insuffisants");
   const ents = (await q("SELECT id, type, name, fields FROM entity WHERE id = ANY($1)", [[from, to]])).rows;
   const a = ents.find((e) => e.id === from), b = ents.find((e) => e.id === to);
   if (!a || !b) throw new HttpError(404, "Objet introuvable");
-  if (u.role === "declarant" && a.type !== "application") throw new HttpError(403, "Liens possibles uniquement depuis une fiche Solution");
+  // Déclarant : liens depuis un objet de ses périmètres ; depuis une solution, les liens prévus pour les déclarants
+  if (u.role === "declarant" && (!canWriteType(u, a.type) || !readableTypes(u.scopes).has(b.type) || (a.type === "application" && !DECLARANT_RELATIONS.includes(kind))))
+    throw new HttpError(403, "Ce lien sort de vos périmètres");
   if (!meta[0].includes(a.type) || !meta[1].includes(b.type)) throw new HttpError(400, "Ce lien n'est pas autorisé entre ces types d'objets");
   await tx(async (c) => {
     await c.query("INSERT INTO relation (id, kind, from_id, to_id, role, created_by) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING", [id, kind, from, to, str(role, 60), who(req)]);
-    if (u.role === "declarant" && !ownPending(u, a)) {
+    if (u.role === "declarant" && a.type === "application" && !ownPending(u, a)) {
       const f = { ...a.fields };
       markForReview(f, u, ["liens"]);
       await c.query("UPDATE entity SET fields=$2, updated_at=now() WHERE id=$1", [a.id, f]);
@@ -356,11 +393,11 @@ dataRouter.delete("/relations/:id", wrap(async (req, res) => {
   const r = (await q("SELECT r.*, a.name an, a.type at, a.fields af, b.name bn FROM relation r JOIN entity a ON a.id=r.from_id JOIN entity b ON b.id=r.to_id WHERE r.id=$1", [req.params.id])).rows[0];
   if (!r) return res.json({ ok: true });
   const u = user(req);
-  const declarantOk = u.role === "declarant" && DECLARANT_RELATIONS.includes(r.kind) && r.at === "application";
+  const declarantOk = u.role === "declarant" && canWriteType(u, r.at) && (r.at !== "application" || DECLARANT_RELATIONS.includes(r.kind));
   if (ROLES[u.role] < ROLES.editor && !(u.role === "business" && BUSINESS_RELATIONS.includes(r.kind)) && !declarantOk) throw new HttpError(403, "Droits insuffisants");
   await tx(async (c) => {
     await c.query("DELETE FROM relation WHERE id=$1", [r.id]);
-    if (u.role === "declarant" && !ownPending(u, { type: r.at, fields: r.af })) {
+    if (u.role === "declarant" && r.at === "application" && !ownPending(u, { type: r.at, fields: r.af })) {
       const f = { ...r.af };
       markForReview(f, u, ["liens"]);
       await c.query("UPDATE entity SET fields=$2, updated_at=now() WHERE id=$1", [r.from_id, f]);
@@ -441,7 +478,7 @@ dataRouter.post("/discovery/sources/:id/run", requireRole("editor"), wrap(async 
 // ---------------------------------------------------------------------
 // Studio : schémas et révisions immuables
 // ---------------------------------------------------------------------
-const canDraw = (req) => ROLES[user(req).role] >= ROLES.business;
+const canDraw = (req) => ROLES[user(req).role] >= ROLES.business || (user(req).role === "declarant" && canDrawScope(user(req).scopes));
 const linked = (els) => [...new Set((els || []).filter((e) => !e.isDeleted).map((e) => e.customData?.refId).filter(Boolean))];
 
 dataRouter.put("/diagrams/:id", wrap(async (req, res) => {
@@ -538,6 +575,44 @@ dataRouter.put("/custom-fields/:type", requireRole("admin"), wrap(async (req, re
   await q("INSERT INTO custom_field (entity_type, fields) VALUES ($1,$2) ON CONFLICT (entity_type) DO UPDATE SET fields=EXCLUDED.fields", [req.params.type, JSON.stringify(fields)]);
   await audit(req, "modification", "modèle", req.params.type, { text: `${fields.length} champ(s) personnalisé(s)` }, `Modèle ${req.params.type}`);
   res.json({ ok: true });
+}));
+
+// ---------------------------------------------------------------------
+// Réglages (administrateurs) : catalogue des types de matériel
+// ---------------------------------------------------------------------
+const SETTINGS = ["deviceCatalog"];
+const clip = (v, n) => (typeof v === "string" ? v.slice(0, n) : undefined);
+const QSETS = ["poste", "mobile", "serveur", "stockage", "reseau", "terrain", "bureau", "aucune"];
+function cleanCatalog(v) {
+  if (!v || !Array.isArray(v.types)) throw new HttpError(400, "Catalogue invalide");
+  const families = (Array.isArray(v.families) ? v.families : []).map((x) => clip(x, 80)).filter(Boolean).slice(0, 30);
+  const seen = new Set();
+  const types = [];
+  for (const t of v.types.slice(0, 200)) {
+    const name = clip(t?.name, 80)?.trim();
+    if (!name || seen.has(name.toLowerCase())) continue;
+    seen.add(name.toLowerCase());
+    types.push({
+      name,
+      family: clip(t.family, 80) || "Autre",
+      icon: /^[A-Za-z0-9]{1,40}$/.test(t.icon || "") ? t.icon : "Package",
+      questions: QSETS.includes(t.questions) ? t.questions : "aucune",
+      target: t.target === "infra" ? "infra" : "device",
+      ...(t.target === "infra" ? { infraKind: clip(t.infraKind, 80) || "Serveur physique" } : {}),
+      ...(t.favorite ? { favorite: true } : {}),
+      ...(t.archived ? { archived: true } : {}),
+    });
+  }
+  if (!types.length) throw new HttpError(400, "Le catalogue doit contenir au moins un type");
+  return { version: 1, families, types, inventoryPrefix: (clip(v.inventoryPrefix, 20) || "").replace(/[^A-Za-z0-9_-]/g, "") };
+}
+dataRouter.put("/settings/:key", requireRole("admin"), wrap(async (req, res) => {
+  const key = req.params.key;
+  if (!SETTINGS.includes(key)) throw new HttpError(400, "Réglage inconnu");
+  const value = cleanCatalog(req.body?.value);
+  await q("INSERT INTO app_setting (key, value, updated_by) VALUES ($1,$2,$3) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, updated_at=now(), updated_by=EXCLUDED.updated_by", [key, JSON.stringify(value), who(req)]);
+  await audit(req, "modification", "modèle", key, { text: `Catalogue du matériel : ${value.types.length} type(s), ${value.families.length} famille(s)` }, "Types de matériel");
+  res.json({ ok: true, value });
 }));
 
 /** Événements tracés côté client (exports). */

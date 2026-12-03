@@ -1,15 +1,18 @@
 import React, { useMemo, useState } from "react";
 import { useStore } from "../model/store";
 import type { Entity, EntityType, RelationKind } from "../model/types";
-import { RELATIONS, TYPES, fieldsFor, riskScore } from "../model/schema";
+import { RELATIONS, TYPES, fieldsFor, riskScore, fieldVisible } from "../model/schema";
 import { Badge, Btn, Crit, EntityLink, EntityPicker, FieldInput, Icon, Tabs, TypeChip, fmtDate, fmtValue, Hint } from "./kit";
 import { computeImpact } from "../model/graph";
 import { go } from "./nav";
 import { helpFor } from "../model/help";
+import { profileHandlers } from "../model/infra";
+import { proposeName } from "../model/catalog";
+import { printLabels } from "./labels";
 import { annualCost, bestExit, completeness, costPerRealUser, euro, isPending, licenseUsage, monthlyCost, needsReview, noticeDeadline, realUsers, riskScore as depScore, solTypes } from "../model/solution";
 import type { FieldDef } from "../model/types";
 
-const visible = (d: FieldDef, f: Record<string, any>) => !d.hidden && (!d.showIf || d.showIf.in.includes(f[d.showIf.key]));
+const visible = fieldVisible;
 /** Champs visibles pour le rôle courant (les champs « DSI » sont masqués aux déclarants) */
 const forRole = (defs: FieldDef[]) => (useStore.getState().role() === "declarant" ? defs.filter((d) => !d.dsiOnly && !d.hidden) : defs.filter((d) => !d.hidden));
 const empty = (v: any) => v === undefined || v === null || v === "" || (Array.isArray(v) && !v.length);
@@ -26,6 +29,9 @@ export function EntityPanel({ id, onClose, startEditing }: { id: string; onClose
   const validate = useStore((s) => s.validateEntity);
   const isDsi = useStore((s) => s.isDsi)();
   const declarant = useStore((s) => s.role)() === "declarant";
+  // Les vues de cartographie s'ouvrent aux déclarants qui ont ce périmètre
+  const myScopes = useStore((s) => s.scopes)();
+  const canMap = !declarant || !!myScopes.cartographie;
   const [watching, setWatching] = useState(false);
   const [watchPrompt, setWatchPrompt] = useState<string>();
   const watchMarket = useStore((s) => s.watchMarket);
@@ -51,7 +57,7 @@ export function EntityPanel({ id, onClose, startEditing }: { id: string; onClose
       <div className="panel-h" style={{ borderTop: `3px solid ${m.color}` }}>
         <div className="grow">
           <div className="row gap-s">
-            <TypeChip type={e.type} label={e.type === "process" ? e.f.level || m.label : e.type === "infra" ? e.f.kind || m.label : m.label} />
+            <TypeChip type={e.type} label={e.type === "process" ? e.f.level || m.label : e.type === "infra" ? e.f.kind || m.label : e.type === "device" ? e.f.kind || m.label : m.label} />
             {e.code && e.type !== "application" && <span className="mono muted small">{e.code}</span>}
             {e.source && e.source !== "manuel" && <Badge color="#7c3aed">{e.source}</Badge>}
             {e.type === "application" && solTypes(e.f).map((t) => <Badge key={t} color="#64748b">{t}</Badge>)}
@@ -75,19 +81,24 @@ export function EntityPanel({ id, onClose, startEditing }: { id: string; onClose
             Modifier
           </Btn>
         )}
-        {!declarant && !["flow", "risk", "device", "profile", "arrival"].includes(e.type) && (
+        {canMap && !["flow", "risk", "device", "profile", "arrival"].includes(e.type) && (
           <Btn small icon="Network" onClick={() => go("carto", { mode: "ecosysteme", focus: id })}>
             Écosystème
           </Btn>
         )}
-        {!declarant && ["application", "infra", "site", "vendor", "process"].includes(e.type) && (
+        {canMap && ["application", "infra", "site", "vendor", "process"].includes(e.type) && (
           <Btn small icon="Zap" onClick={() => go("carto", { mode: "impact", focus: id })}>
             Impact
           </Btn>
         )}
-        {!declarant && ["application", "process", "actor"].includes(e.type) && (
+        {canMap && ["application", "process", "actor"].includes(e.type) && (
           <Btn small icon="Layers" onClick={() => go("carto", { mode: "dependances", focus: id })}>
             Dépend de
+          </Btn>
+        )}
+        {(e.type === "device" || (e.type === "infra" && (e.f.hardwareType || e.f.inventoryNumber || e.f.serial))) && (
+          <Btn small icon="QrCode" title="Étiquette à coller sur le matériel : le QR ouvre cette fiche" onClick={() => printLabels([e], (sid) => (sid ? db.entities[sid]?.name : undefined))}>
+            Étiquette
           </Btn>
         )}
         {e.type === "arrival" && (
@@ -238,6 +249,32 @@ function SolutionSummary({ e }: { e: Entity }) {
   const exit = bestExit(f);
   const days = deadline ? Math.round((new Date(deadline).getTime() - Date.now()) / 86400000) : undefined;
   const riskColor = risk >= 60 ? "#EF3125" : risk >= 35 ? "#d97706" : "#018752";
+  // Déclarant : ni coûts ni échéances de contrat (réservés à la DSI)
+  const declarant = useStore((s) => s.role)() === "declarant";
+  if (declarant) {
+    const c = completeness(f, { declarant: true });
+    return (
+      <div className="sol-sum">
+        <div>
+          <span>Utilisateurs réels</span>
+          <b>{realUsers(f) ?? "—"}</b>
+          <small>{usage !== undefined ? `${usage.toLocaleString("fr-FR")} % des ${f.licensesTotal} licences` : "licences non renseignées"}</small>
+        </div>
+        <div>
+          <span>Criticité</span>
+          <b>{f.criticality || "—"}</b>
+          <small>{f.criticality ? "si l'outil s'arrête" : "à renseigner"}</small>
+        </div>
+        <div className="sol-comp" title={c.missing.length ? "Manque : " + c.missing.join(", ") : "Fiche complète"}>
+          <span>Fiche complète à {c.score} %</span>
+          <div className="comp-bar">
+            <div style={{ width: c.score + "%", background: c.score >= 80 ? "#018752" : c.score >= 50 ? "#d97706" : "#EF3125" }} />
+          </div>
+          {c.missing.length > 0 && <small>Manque : {c.missing.join(", ")}</small>}
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="sol-sum">
       <div>
@@ -295,6 +332,8 @@ export function Controls({ text }: { text?: string }) {
   );
 }
 
+const NAME_LABEL: Partial<Record<string, string>> = { arrival: "Prénom et nom de la personne", device: "Nom de la fiche", flow: "Nom du flux", profile: "Nom du profil (le poste)" };
+
 export function EditForm({ e, onDone, onCreated }: { e: Partial<Entity> & { type: EntityType }; onDone: () => void; onCreated?: (id: string) => void }) {
   const db = useStore((s) => s.db);
   const upsert = useStore((s) => s.upsertEntity);
@@ -303,7 +342,7 @@ export function EditForm({ e, onDone, onCreated }: { e: Partial<Entity> & { type
   const [name, setName] = useState(e.name || "");
   const [code, setCode] = useState(e.code || "");
   const [desc, setDesc] = useState(e.description || "");
-  const [f, setF] = useState<Record<string, any>>({ ...(e.f || {}) });
+  const [f, setF] = useState<Record<string, any>>(() => (e.type === "profile" && !(e.f?.handlers || []).length ? { ...(e.f || {}), handlers: profileHandlers(e as Entity) } : { ...(e.f || {}) }));
   const [armed, setArmed] = useState(false);
   const defs = forRole(fieldsFor(e.type, db.customFields[e.type]));
   const groups = [...new Set(defs.filter((d) => visible(d, f)).map((d) => d.group || "Autres"))];
@@ -312,10 +351,19 @@ export function EditForm({ e, onDone, onCreated }: { e: Partial<Entity> & { type
   const me = useStore((s) => s.username)();
   // Un déclarant ne retire que ses propres déclarations encore en attente
   const canDelete = role !== "declarant" || (e.f?.validation === "À valider" && e.f?.declaredBy === me);
-  const showCode = e.type !== "application";
+  // Un code court n'a de sens que pour les objets techniques qu'on cite souvent (serveurs, processus, données)
+  const showCode = ["infra", "process", "data"].includes(e.type) || !!e.code;
+  // Nom proposé quand il se déduit : « Source → Destination » pour un flux, « Type – site – n° de série » pour un matériel
+  const autoName =
+    e.type === "flow" && f.source && f.target
+      ? `${db.entities[f.source]?.name || "?"} → ${db.entities[f.target]?.name || "?"}`
+      : e.type === "device" && f.kind
+        ? proposeName({ kind: f.kind, serial: f.serial, site: db.entities[f.site]?.name, model: f.model, quantity: Number(f.quantity) > 1 ? Number(f.quantity) : undefined })
+        : "";
 
   const save = () => {
-    if (!name.trim()) return notify("Le nom est obligatoire", "err");
+    const finalName = name.trim() || autoName;
+    if (!finalName) return notify(e.type === "arrival" ? "Indiquez le prénom et le nom de la personne" : "Le nom est obligatoire", "err");
     if (code && Object.values(db.entities).some((x) => x.id !== e.id && x.code && x.code.toUpperCase() === code.trim().toUpperCase()))
       return notify(`Le code « ${code.toUpperCase()} » est déjà utilisé`, "err");
     if (e.type === "flow" && (!f.source || !f.target)) return notify("Un flux doit avoir une source et une destination", "err");
@@ -323,7 +371,7 @@ export function EditForm({ e, onDone, onCreated }: { e: Partial<Entity> & { type
     if (missing.length) return notify(`À renseigner : ${missing.join(", ")}`, "err");
     if (f.parentSolution && f.parentSolution === e.id) return notify("Une solution ne peut pas faire partie d'elle-même", "err");
     if (Array.isArray(f.alternatives)) f.alternatives = f.alternatives.filter((a: any) => a && a.name && String(a.name).trim());
-    const saved = upsert({ ...e, name: name.trim(), code: code.trim() ? code.trim().toUpperCase() : undefined, description: desc || undefined, f });
+    const saved = upsert({ ...e, name: finalName, code: code.trim() ? code.trim().toUpperCase() : undefined, description: desc || undefined, f });
     notify(isNew ? (saved.f?.validation === "À valider" ? "Déclaration envoyée : la DSI va la valider" : "Objet créé") : "Modifications enregistrées");
     onCreated?.(saved.id);
     onDone();
@@ -339,9 +387,9 @@ export function EditForm({ e, onDone, onCreated }: { e: Partial<Entity> & { type
       <div className="form-grid">
         <label className={showCode ? "span2" : "span3"}>
           <span className="lbl">
-            Nom * <Hint text={helpFor(e.type, "name")} />
+            {NAME_LABEL[e.type] || "Nom"} {autoName ? "" : "*"} <Hint text={helpFor(e.type, "name")} />
           </span>
-          <input autoFocus value={name} onChange={(ev) => setName(ev.target.value)} />
+          <input autoFocus value={name} placeholder={autoName ? `${autoName} (proposé)` : ""} onChange={(ev) => setName(ev.target.value)} />
         </label>
         {showCode && (
           <label>
@@ -351,12 +399,12 @@ export function EditForm({ e, onDone, onCreated }: { e: Partial<Entity> & { type
             <input value={code} onChange={(ev) => setCode(ev.target.value)} placeholder="ex. ERP" />
           </label>
         )}
-        <label className="span3">
+        {e.type !== "arrival" && e.type !== "device" && <label className="span3">
           <span className="lbl">
             Description <Hint text={helpFor(e.type, "description") || "Quelques mots libres pour préciser."} />
           </span>
           <textarea rows={2} value={desc} onChange={(ev) => setDesc(ev.target.value)} />
-        </label>
+        </label>}
       </div>
       {groups.map((g) => (
         <fieldset key={g}>
@@ -365,7 +413,7 @@ export function EditForm({ e, onDone, onCreated }: { e: Partial<Entity> & { type
             {defs
               .filter((d) => (d.group || "Autres") === g && visible(d, f))
               .map((d) => (
-                <label key={d.key} className={d.type === "textarea" || d.type === "refs" || d.type === "multiselect" || d.type === "alternatives" ? "span3" : ""} >
+                <label key={d.key} className={d.type === "textarea" || d.type === "refs" || d.type === "multiselect" || d.type === "alternatives" || d.type === "handlers" ? "span3" : ""} >
                   <span className="lbl">
                     {d.label}
                     {d.required && " *"}

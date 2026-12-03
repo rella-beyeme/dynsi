@@ -4,6 +4,8 @@ import { TYPES } from "./model/schema";
 import type { EntityType } from "./model/types";
 import { Icon, Modal, Toast, setOpener } from "./ui/kit";
 import { EntityPanel, EditForm } from "./ui/EntityPanel";
+import { DeviceForm } from "./ui/DeviceForm";
+import { ArrivalForm } from "./ui/ArrivalForm";
 import { go, useRoute, type Page } from "./ui/nav";
 import { DEMO, ROLE_LABEL, api } from "./api";
 import Dashboard from "./pages/Dashboard";
@@ -20,43 +22,64 @@ import Usage from "./pages/Usage";
 import Capacity from "./pages/Capacity";
 import Fleet from "./pages/Fleet";
 import Arrivals from "./pages/Arrivals";
+import DeclarantHome from "./pages/DeclarantHome";
+import { has, type ScopeKey, type Scopes } from "./model/scopes";
 import { ChangePasswordForm } from "./pages/Login";
 
 const Studio = lazy(() => import("./pages/Studio"));
 
 type Role = ReturnType<ReturnType<typeof useStore.getState>["role"]>;
 const DSI: Role[] = ["superadmin", "admin", "editor"];
-const NAV: { id: Page; label: string; icon: string; section?: string; roles?: Role[] }[] = [
-  { id: "accueil", label: "Tableau de bord", icon: "LayoutDashboard" },
-  { id: "referentiel", label: "Référentiel SI", icon: "Library", section: "Cartographier" },
-  { id: "usages", label: "Qui utilise quoi ?", icon: "Grid3x3" },
-  { id: "carto", label: "Cartographie", icon: "Network" },
-  { id: "studio", label: "Studio de schémas", icon: "PenTool" },
+const NAV: { id: Page; label: string; icon: string; section?: string; roles?: Role[]; scope?: ScopeKey }[] = [
+  { id: "accueil", label: "Tableau de bord", icon: "LayoutDashboard", scope: "solutions" },
+  { id: "referentiel", label: "Référentiel SI", icon: "Library", section: "Cartographier", scope: "solutions" },
+  { id: "usages", label: "Qui utilise quoi ?", icon: "Grid3x3", scope: "cartographie" },
+  { id: "carto", label: "Cartographie", icon: "Network", scope: "cartographie" },
+  { id: "studio", label: "Studio de schémas", icon: "PenTool", scope: "cartographie" },
   { id: "decouverte", label: "Découverte", icon: "Radar" },
   { id: "couts", label: "Coûts & dépendances", icon: "Coins", section: "Piloter" },
   { id: "conformite", label: "Conformité NIS 2", icon: "ShieldCheck" },
   { id: "risques", label: "Risques", icon: "ShieldAlert" },
   { id: "fournisseurs", label: "Fournisseurs", icon: "Handshake" },
-  { id: "capacite", label: "Capacité des serveurs", icon: "Server", section: "Infrastructure", roles: [...DSI, "infra"] },
-  { id: "parc", label: "Parc & PRA", icon: "Laptop", roles: [...DSI, "infra"] },
-  { id: "arrivees", label: "Arrivées", icon: "UserPlus", roles: [...DSI, "infra"] },
+  { id: "capacite", label: "Capacité des serveurs", icon: "Server", section: "Infrastructure", roles: DSI, scope: "infra" },
+  { id: "parc", label: "Parc & PRA", icon: "Laptop", roles: DSI, scope: "parc" },
+  { id: "arrivees", label: "Arrivées", icon: "UserPlus", roles: DSI, scope: "arrivees" },
   { id: "journal", label: "Journal d'audit", icon: "History", section: "Administrer" },
   { id: "parametres", label: "Paramètres", icon: "Settings" },
 ];
-/** Le déclarant ne voit que le référentiel : on récupère la donnée, la visualisation est l'affaire de la DSI. */
-export const navFor = (role: Role) => (role === "declarant" ? NAV.filter((n) => n.id === "referentiel").map((n) => ({ ...n, section: undefined })) : NAV.filter((n) => !n.roles || n.roles.includes(role)));
+/** Le déclarant voit son tableau de bord, le référentiel (section « Cartographier ») et
+ *  les pages des périmètres que l'administrateur lui a ouverts. Les titres de section
+ *  suivent les pages réellement affichées. */
+export function navFor(role: Role, scopes: Scopes = {}) {
+  const items = role === "declarant" ? NAV.filter((n) => n.scope && has(scopes, n.scope)) : NAV.filter((n) => !n.roles || n.roles.includes(role));
+  const out: typeof NAV = [];
+  let section: string | undefined;
+  for (const n of NAV) {
+    if (n.section) section = n.section;
+    if (!items.includes(n)) continue;
+    const showSection = section && !out.some((o) => o.section === section);
+    out.push({ ...n, section: showSection ? section : undefined });
+  }
+  return out;
+}
 
 export default function App() {
   const route = useRoute();
   const db = useStore((s) => s.db);
   const canWrite = useStore((s) => s.canWrite);
   const role = useStore((s) => s.role)();
-  const nav = navFor(role);
+  const scopes = useStore((s) => s.scopes)();
+  const nav = navFor(role, scopes);
   const [openId, setOpenId] = useState<string>();
   const [creating, setCreating] = useState<{ type: EntityType; f?: Record<string, any>; name?: string } | null>(null);
   const [palette, setPalette] = useState(false);
 
   useEffect(() => { setOpener((id) => setOpenId(id)); }, []);
+  // Lien direct vers une fiche (étiquette QR du matériel) : #/parc?fiche=<id>
+  const fiche = route.params.fiche;
+  useEffect(() => {
+    if (fiche && db.entities[fiche]) setOpenId(fiche);
+  }, [fiche, !!db.entities[fiche || ""]]);
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
@@ -130,7 +153,7 @@ export default function App() {
       page = <Settings />;
       break;
     default:
-      page = <Dashboard />;
+      page = role === "declarant" ? <DeclarantHome /> : <Dashboard />;
   }
 
   return (
@@ -179,7 +202,9 @@ export default function App() {
       </div>
 
       {openId && <EntityPanel key={openId} id={openId} onClose={() => setOpenId(undefined)} />}
-      {creating && (
+      {creating && creating.type === "device" && <DeviceForm initial={creating.f} onClose={() => setCreating(null)} onOpen={(id) => (setCreating(null), setOpenId(id))} />}
+      {creating && creating.type === "arrival" && <ArrivalForm initial={creating.f} onClose={() => setCreating(null)} onCreated={(id) => go("arrivees", { id })} />}
+      {creating && creating.type !== "device" && creating.type !== "arrival" && (
         <Modal title={creating.type === "application" && useStore.getState().role() === "declarant" ? "Déclarer une solution" : `Nouveau : ${TYPES[creating.type].label.toLowerCase()}`} onClose={() => setCreating(null)} wide>
           <EditForm e={{ type: creating.type, name: creating.name || "", f: creating.f || {} }} onDone={() => setCreating(null)} onCreated={(id) => setOpenId(id)} />
         </Modal>
@@ -222,7 +247,7 @@ function Palette({ onClose, onOpen }: { onClose: () => void; onOpen: (id: string
       .filter((e) => !n || e.name.toLowerCase().includes(n) || (e.code || "").toLowerCase().includes(n) || (e.f.hostname || "").toLowerCase().includes(n) || (e.f.ip || "").includes(n))
       .slice(0, 12)
       .map((e) => ({ id: e.id, label: e.name, sub: TYPES[e.type].label, icon: TYPES[e.type].icon, color: TYPES[e.type].color, run: () => onOpen(e.id) }));
-    const pages = navFor(useStore.getState().role()).filter((p) => !n || p.label.toLowerCase().includes(n)).map((p) => ({ id: p.id, label: p.label, sub: "Aller à", icon: p.icon, color: "#64748b", run: () => (go(p.id), onClose()) }));
+    const pages = navFor(useStore.getState().role(), useStore.getState().scopes()).filter((p) => !n || p.label.toLowerCase().includes(n)).map((p) => ({ id: p.id, label: p.label, sub: "Aller à", icon: p.icon, color: "#64748b", run: () => (go(p.id), onClose()) }));
     return [...ents, ...pages].slice(0, 16);
   }, [q, db.entities]);
   return (
@@ -260,7 +285,8 @@ function Palette({ onClose, onOpen }: { onClose: () => void; onOpen: (id: string
 const DEMO_USERS: [string, keyof typeof ROLE_LABEL][] = [
   ["Rémi (Méthodes & Process)", "admin"],
   ["Raphaël (DSI)", "editor"],
-  ["Lionel (Infrastructure)", "infra"],
+  ["Lionel (déclarant infra)", "declarant"],
+  ["Équipe dev (déclarant)", "declarant"],
   ["Contributeur Qualité", "business"],
   ["Référent GazElec (déclarant)", "declarant"],
   ["Lecteur", "reader"],

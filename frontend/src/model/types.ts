@@ -64,7 +64,8 @@ export type FieldType =
   | "refs"
   | "url"
   | "money"
-  | "alternatives";
+  | "alternatives"
+  | "handlers";
 
 export interface FieldDef {
   key: string;
@@ -86,6 +87,10 @@ export interface FieldDef {
   hidden?: boolean;
   /** Réservé à la DSI : masqué pour les déclarants */
   dsiOnly?: boolean;
+  /** Matériel : affiché seulement pour les types qui posent ces questions (catalogue) */
+  qsets?: string[];
+  /** Détail facultatif, replié dans les formulaires guidés */
+  details?: boolean;
 }
 
 export const ALT_STATUSES = ["Analysée", "Envisagée", "À prioriser", "En cours de déploiement", "Déployée"] as const;
@@ -245,9 +250,13 @@ export interface DB {
   views: SavedView[];
   audit: AuditEntry[];
   customFields: Partial<Record<EntityType, FieldDef[]>>;
+  /** Réglages des administrateurs (catalogue des types de matériel) */
+  settings?: { deviceCatalog?: any };
   currentUser: string;
   /** Serveur : un serveur IA est configuré pour la veille du marché */
   ai?: boolean;
   /** Mode démonstration : rôle simulé de l'utilisateur courant */
-  demoRole?: "admin" | "editor" | "infra" | "business" | "declarant" | "reader";
+  demoRole?: "admin" | "editor" | "business" | "declarant" | "reader";
+  /** Démonstration : périmètres du déclarant simulé */
+  demoScopes?: Record<string, "read" | "write">;
 }
