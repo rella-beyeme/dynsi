@@ -1,10 +1,11 @@
-import React, { Suspense, lazy, useEffect, useMemo, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
 import { useStore } from "./model/store";
 import { TYPES } from "./model/schema";
 import type { EntityType } from "./model/types";
 import { Icon, Modal, Toast, setOpener } from "./ui/kit";
 import { EntityPanel, EditForm } from "./ui/EntityPanel";
 import { DeviceForm } from "./ui/DeviceForm";
+import { SolutionForm, firstIncompleteStep } from "./ui/SolutionForm";
 import { ArrivalForm } from "./ui/ArrivalForm";
 import { go, useRoute, type Page } from "./ui/nav";
 import { DEMO, ROLE_LABEL, api } from "./api";
@@ -71,6 +72,18 @@ export default function App() {
   const scopes = useStore((s) => s.scopes)();
   const nav = navFor(role, scopes);
   const [openId, setOpenId] = useState<string>();
+  const closePanel = useCallback(() => setOpenId(undefined), []);
+  // Compléter une solution étape par étape, à la première étape pas finie
+  const [completing, setCompleting] = useState<{ id: string; start: number } | null>(null);
+  useEffect(() => {
+    (window as any).__complete = (id: string) => {
+      const st = useStore.getState();
+      const e = st.db.entities[id];
+      if (!e) return;
+      setOpenId(undefined);
+      setCompleting({ id, start: firstIncompleteStep(st.db, e, st.role() === "declarant") });
+    };
+  }, []);
   const [creating, setCreating] = useState<{ type: EntityType; f?: Record<string, any>; name?: string } | null>(null);
   const [palette, setPalette] = useState(false);
 
@@ -201,10 +214,12 @@ export default function App() {
         <div className={`content ${isStudio ? "full" : ""}`}>{page}</div>
       </div>
 
-      {openId && <EntityPanel key={openId} id={openId} onClose={() => setOpenId(undefined)} />}
+      {openId && <EntityPanel key={openId} id={openId} onClose={closePanel} />}
       {creating && creating.type === "device" && <DeviceForm initial={creating.f} onClose={() => setCreating(null)} onOpen={(id) => (setCreating(null), setOpenId(id))} />}
       {creating && creating.type === "arrival" && <ArrivalForm initial={creating.f} onClose={() => setCreating(null)} onCreated={(id) => go("arrivees", { id })} />}
-      {creating && creating.type !== "device" && creating.type !== "arrival" && (
+      {creating && creating.type === "application" && <SolutionForm initial={creating.f} initialName={creating.name} onClose={() => setCreating(null)} />}
+      {completing && <SolutionForm key={completing.id} id={completing.id} start={completing.start} onClose={() => setCompleting(null)} />}
+      {creating && !["device", "arrival", "application"].includes(creating.type) && (
         <Modal title={creating.type === "application" && useStore.getState().role() === "declarant" ? "Déclarer une solution" : `Nouveau : ${TYPES[creating.type].label.toLowerCase()}`} onClose={() => setCreating(null)} wide>
           <EditForm e={{ type: creating.type, name: creating.name || "", f: creating.f || {} }} onDone={() => setCreating(null)} onCreated={(id) => setOpenId(id)} />
         </Modal>

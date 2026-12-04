@@ -99,9 +99,9 @@ export default function Arrivals() {
             </ul>
           )}
         </Card>
-        {current?.type === "arrival" ? <ArrivalDetail a={current} /> : (
+        {(
           <Card title="Profils de poste" actions={canWrite("profile") ? <Btn small icon="Plus" onClick={() => (window as any).__create("profile", { devices: ["PC portable"] })}>Profil</Btn> : undefined}>
-            <p className="muted small">Un profil décrit ce qu'il faut à une personne qui arrive : matériel, accès aux solutions, et qui s'en occupe. Choisissez une arrivée à gauche pour suivre sa préparation.</p>
+            <p className="muted small">Un profil décrit ce qu'il faut à une personne qui arrive : matériel, accès aux solutions, et qui s'en occupe. Cliquez sur une arrivée pour suivre sa préparation.</p>
             <ul className="linklist">
               {profiles.map((p) => (
                 <li key={p.id}>
@@ -118,12 +118,14 @@ export default function Arrivals() {
           </Card>
         )}
       </div>
+      {current?.type === "arrival" && <ArrivalDetail a={current} onClose={() => setSel(undefined)} />}
       {importOpen && <SilaeImport onClose={() => setImportOpen(false)} />}
     </div>
   );
 }
 
-function ArrivalDetail({ a }: { a: Entity }) {
+/** Préparation d'une arrivée, dans une fenêtre au centre */
+function ArrivalDetail({ a, onClose }: { a: Entity; onClose: () => void }) {
   const db = useStore((s) => s.db);
   const upsert = useStore((s) => s.upsertEntity);
   const notify = useStore((s) => s.notify);
@@ -166,13 +168,33 @@ function ArrivalDetail({ a }: { a: Entity }) {
     ["Autres", tasks.filter((t) => t.kind === "other")],
   ];
   return (
-    <Card
+    <Modal
+      wide
+      onClose={onClose}
       title={
-        <button className="link-plain" onClick={() => openEntity(a.id)}>
-          <Icon name="UserPlus" size={15} /> {a.name}
-        </button>
+        <span className="row gap-s">
+          <Icon name="UserPlus" size={16} /> {a.name} <Badge color={STATUS_COLOR[arrivalStatus(db, a)] || "#64748b"}>{arrivalStatus(db, a)}</Badge>
+        </span>
       }
-      actions={<Badge color={STATUS_COLOR[arrivalStatus(db, a)] || "#64748b"}>{arrivalStatus(db, a)}</Badge>}
+      footer={
+        <>
+          <Btn icon="PanelRightOpen" onClick={() => openEntity(a.id)} title="Modifier la personne, la date, le profil…">
+            Ouvrir la fiche
+          </Btn>
+          <span className="grow" />
+          {writable && !["Arrivé", "Annulé"].includes(a.f.status) && (
+            <>
+              <Btn kind="ghost" onClick={() => upsert({ ...a, f: { ...a.f, status: "Annulé" } })}>
+                Annuler l'arrivée
+              </Btn>
+              <Btn kind="primary" icon="CircleCheck" onClick={() => upsert({ ...a, f: { ...a.f, status: "Arrivé" } })}>
+                Marquer comme arrivé
+              </Btn>
+            </>
+          )}
+          <Btn onClick={onClose}>Fermer</Btn>
+        </>
+      }
     >
       <div className="muted small mb">
         {a.f.startDate ? `Arrive le ${fmtDate(a.f.startDate)}` : "Date à préciser"}
@@ -195,17 +217,7 @@ function ArrivalDetail({ a }: { a: Entity }) {
         ) : null
       )}
       {!tasks.length && <p className="muted">Choisissez un profil de poste dans la fiche de l'arrivée pour obtenir la liste des tâches.</p>}
-      {writable && !["Arrivé", "Annulé"].includes(a.f.status) && (
-        <div className="row gap-s mt-s">
-          <Btn small icon="CircleCheck" onClick={() => upsert({ ...a, f: { ...a.f, status: "Arrivé" } })}>
-            Marquer comme arrivé
-          </Btn>
-          <Btn small kind="ghost" onClick={() => upsert({ ...a, f: { ...a.f, status: "Annulé" } })}>
-            Annuler l'arrivée
-          </Btn>
-        </div>
-      )}
-    </Card>
+    </Modal>
   );
 }
 

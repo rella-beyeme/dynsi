@@ -58,7 +58,7 @@ export function completeness(f: Record<string, any>, opts: { declarant?: boolean
     [f.costModel === "Gratuit" || annualCost(f) > 0, "coût"],
     [!!f.costModel, "abonnement ou licence"],
     [f.licensesTotal !== undefined && realUsers(f) !== undefined, "licences et utilisateurs"],
-    [!!f.outageImpact || !!f.pra, "hébergement et PRA"],
+    [!!f.hosting && (!!f.outageImpact || !!f.pra), "hébergement et PRA"],
     [!!f.criticality, "criticité"],
     [f.vendorMonopoly !== undefined, "monopole de l'éditeur"],
     [activeAlternatives(f).length > 0, "solutions de rechange"],

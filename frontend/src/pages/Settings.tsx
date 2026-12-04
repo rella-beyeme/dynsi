@@ -7,6 +7,7 @@ import { DEMO, ROLE_LABEL, api } from "../api";
 import { useEffect } from "react";
 import { PRESETS, SCOPE_DEFS, mergeScopes, presetOf, scopesText, type Level, type ScopeKey, type Scopes } from "../model/scopes";
 import CatalogEditor from "./CatalogEditor";
+import PreparedAccess from "./PreparedAccess";
 
 const FT: { v: FieldType; l: string }[] = [
   { v: "text", l: "Texte" },
@@ -316,6 +317,7 @@ function UsersAdmin() {
   const [editScopes, setEditScopes] = useState<{ id: number; scopes: Scopes } | null>(null);
   const [secret, setSecret] = useState<{ who: string; email: string; password: string } | null>(null);
   const [armed, setArmed] = useState<number | null>(null);
+  const [prepSignal, setPrepSignal] = useState(0);
   const isSuper = me?.role === "superadmin";
   // Un administrateur ne gère que les comptes non administrateurs
   const manageable = (role: string) => isSuper || !["admin", "superadmin"].includes(role);
@@ -362,14 +364,20 @@ function UsersAdmin() {
     <Card
       title="Utilisateurs & droits"
       actions={
-        <button className="btn btn-sm btn-primary" onClick={() => (setForm({ email: "", display_name: "", role: "declarant", is_test: false, scopes: { solutions: "write" } }), setSecret(null))}>
-          <Icon name="UserPlus" size={14} /> Créer un compte
-        </button>
+        <span className="row gap-s">
+          <button className="btn btn-sm" title="Compte avec mot de passe DynMapSI, sans Microsoft (prestataire, compte de secours)" onClick={() => (setForm({ email: "", display_name: "", role: "declarant", is_test: false, scopes: { solutions: "write" } }), setSecret(null))}>
+            <Icon name="KeyRound" size={14} /> Compte local
+          </button>
+          <button className="btn btn-sm btn-primary" title="Fixer le rôle et les accès d'une personne avant sa première connexion Microsoft" onClick={() => (setForm(null), setPrepSignal((n) => n + 1))}>
+            <Icon name="UserPlus" size={14} /> Préparer un accès
+          </button>
+        </span>
       }
     >
       <p className="muted small">
-        <b>Comptes DynMapSI</b> : e-mail et mot de passe, créés ici ; le mot de passe provisoire est à changer à la première connexion.
-        <b> Microsoft et Active Directory</b> : le rôle vient des groupes à chaque connexion, sauf s'il est « figé ». Désactiver un compte coupe immédiatement sa session.
+        <b>Préparer un accès</b> : par adresse e-mail, avant que la personne se connecte. À sa première connexion Microsoft, elle reçoit ce rôle et ces accès.
+        <b> Sans préparation</b>, toute personne de Dyneff qui se connecte devient déclarant ; vous ajustez ensuite son rôle ici, et il reste figé.
+        <b> Comptes locaux</b> : e-mail et mot de passe DynMapSI, pour les prestataires ou en secours. Désactiver un compte coupe immédiatement sa session.
         {!isSuper && " Seul un super administrateur gère les comptes administrateurs."}
       </p>
 
@@ -432,6 +440,8 @@ function UsersAdmin() {
           </div>
         </div>
       )}
+
+      <PreparedAccess roles={roles} ScopeEditor={ScopeEditor} onApplied={load} openSignal={prepSignal} />
 
       <input className="mt-s" placeholder="Rechercher un utilisateur…" value={filter} onChange={(e) => setFilter(e.target.value)} style={{ width: 260 }} />
       <table className="tbl compact mt-s">

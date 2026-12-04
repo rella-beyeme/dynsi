@@ -76,7 +76,7 @@ const RACK_KINDS = [...HOST_KINDS, "Équipement réseau", "Pare-feu"];
 export const FIELDS: Record<EntityType, FieldDef[]> = {
   application: [
     // ---- Identité
-    { key: "solutionType", label: "Type de solution (un ou plusieurs)", type: "multiselect", options: SOLUTION_TYPES, list: true, group: "Identité", required: true },
+    { key: "solutionType", label: "Types de solution", type: "multiselect", options: SOLUTION_TYPES, list: true, group: "Identité", required: true },
     { key: "ownerService", label: "Direction / service propriétaire", type: "ref", refTypes: ["actor"], kinds: ["Direction", "Équipe", "Service"], group: "Identité", required: true },
     { key: "parentSolution", label: "Module de… (facultatif)", type: "ref", refTypes: ["application"], group: "Identité", help: "Ex. un module de l'ERP, un site rattaché à une plateforme" },
     { key: "editor", label: "Éditeur / prestataire", type: "text", group: "Identité" },
@@ -104,12 +104,12 @@ export const FIELDS: Record<EntityType, FieldDef[]> = {
     { key: "licensesAdmin", label: "dont administrateurs", type: "number", group: "Licences" },
     { key: "licensesUser", label: "dont utilisateurs", type: "number", group: "Licences" },
     { key: "licensesReader", label: "dont lecteurs", type: "number", group: "Licences" },
-    { key: "realUsersAdmin", label: "Utilisateurs réels administrateurs", type: "number", group: "Licences" },
-    { key: "realUsersUser", label: "Utilisateurs réels utilisateurs", type: "number", group: "Licences" },
+    { key: "realUsersAdmin", label: "Utilisateurs réels : admins", type: "number", group: "Licences" },
+    { key: "realUsersUser", label: "Utilisateurs réels : standard", type: "number", group: "Licences" },
     { key: "realUsersReader", label: "Utilisateurs réels lecteurs", type: "number", group: "Licences" },
     { key: "usersMeasuredAt", label: "Mesuré le", type: "date", group: "Licences" },
     // ---- Hébergement et PRA
-    { key: "hosting", label: "Hébergement", type: "select", options: ["On-premise", "SaaS", "Cloud IaaS", "Hybride", "Poste de travail / fichier"], list: true, group: "Hébergement & PRA", required: true },
+    { key: "hosting", label: "Hébergement", type: "select", options: ["On-premise", "SaaS", "Cloud IaaS", "Hybride", "Poste de travail / fichier"], list: true, group: "Hébergement & PRA" },
     { key: "hostProvider", label: "Hébergeur", type: "text", group: "Hébergement & PRA" },
     { key: "dataLocation", label: "Localisation des données", type: "select", options: ["France", "UE", "Hors UE", "Inconnue"], group: "Hébergement & PRA" },
     { key: "outageImpact", label: "Impact d'une coupure", type: "textarea", group: "Hébergement & PRA" },
@@ -131,14 +131,14 @@ export const FIELDS: Record<EntityType, FieldDef[]> = {
     { key: "takeover", label: "Reprise possible", type: "select", options: TAKEOVER, group: "Reprise" },
     { key: "takeoverSkills", label: "Compétences nécessaires", type: "text", group: "Reprise" },
     { key: "codeOwnership", label: "Propriété du code", type: "select", options: ["Éditeur", "Dyneff", "Prestataire", "Open source", "Partagée"], group: "Reprise" },
-    { key: "dataExport", label: "Export des données (format)", type: "text", group: "Reprise" },
+    { key: "dataExport", label: "Export des données", type: "text", group: "Reprise" },
     { key: "reversibility", label: "Clause de réversibilité", type: "bool", group: "Reprise" },
     // ---- Contrat
-    { key: "contractUrl", label: "Contrat (SharePoint ou \\serveur\\partage)", type: "url", group: "Contrat" , dsiOnly: true },
+    { key: "contractUrl", label: "Lien du contrat", type: "url", group: "Contrat" , dsiOnly: true },
     { key: "contractRef", label: "Référence du contrat", type: "text", group: "Contrat" , dsiOnly: true },
     { key: "vendorContact", label: "Interlocuteur éditeur", type: "text", group: "Contrat" , dsiOnly: true },
-    { key: "vendorEmail", label: "E-mail de l'interlocuteur", type: "text", group: "Contrat" , dsiOnly: true },
-    { key: "vendorPhone", label: "Téléphone de l'interlocuteur", type: "text", group: "Contrat" , dsiOnly: true },
+    { key: "vendorEmail", label: "E-mail de l'éditeur", type: "text", group: "Contrat" , dsiOnly: true },
+    { key: "vendorPhone", label: "Téléphone de l'éditeur", type: "text", group: "Contrat" , dsiOnly: true },
     // ---- Sécurité et conformité
     { key: "auth", label: "Authentification", type: "select", options: ["SSO Entra ID", "Active Directory (LDAP)", "Comptes locaux", "Mixte"], group: "Sécurité" },
     { key: "mfa", label: "MFA activée", type: "bool", group: "Sécurité" },
@@ -212,7 +212,7 @@ export const FIELDS: Record<EntityType, FieldDef[]> = {
     { key: "encrypted", label: "Chiffré", type: "bool", list: true, group: "Sécurité" },
     { key: "data", label: "Données transportées", type: "refs", refTypes: ["data"], group: "Données" },
     { key: "status", label: "Statut", type: "select", options: ["Actif", "Déprécié", "Décommissionné"], group: "Général" },
-    { key: "qualified", label: "Qualifié (données renseignées)", type: "bool", group: "Général" },
+    { key: "qualified", label: "Fiche qualifiée", type: "bool", group: "Général" },
   ],
   actor: [
     { key: "kind", label: "Type", type: "select", options: ["Direction", "Équipe", "Service", "Personne", "Société du groupe"], list: true, group: "Général" },

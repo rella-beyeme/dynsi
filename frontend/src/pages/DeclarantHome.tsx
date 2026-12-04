@@ -181,7 +181,7 @@ export default function DeclarantHome() {
                       {c.missing.length > 3 ? "…" : ""}
                     </div>
                   </div>
-                  <button className="btn btn-sm" onClick={() => openEntity(a.id)}>
+                  <button className="btn btn-sm" onClick={() => (window as any).__complete(a.id)}>
                     Compléter
                   </button>
                 </li>

@@ -59,12 +59,13 @@ authRouter.get("/entra/login", async (req, res, next) => {
 authRouter.get("/entra/callback", async (req, res) => {
   try {
     const profile = await entra.handleCallback(req.session, req.query);
-    const { user, error } = await upsertUser(profile);
+    const { user, error, invite } = await upsertUser(profile);
     if (error) {
       await audit(req, "login_refused", "app_user", null, { username: profile.username, source: "entra", motif: error });
       return res.redirect(`/login?error=${encodeURIComponent(error)}`);
     }
     await openSession(req, user);
+    if (invite) await audit(req, "droits", "app_user", user.id, { text: `Accès préparé par ${invite.created_by} appliqué à la première connexion : rôle ${invite.role}`, invite: invite.id }, user.display_name);
     await audit(req, "login", "app_user", user.id, { source: "entra" }, user.display_name);
     res.redirect("/");
   } catch (e) {
@@ -145,12 +146,13 @@ authRouter.post("/ad/login", loginLimiter, async (req, res) => {
 async function adLogin(req, res, username, password) {
   try {
     const profile = await ldap.authenticate(username, password);
-    const { user, error } = await upsertUser(profile);
+    const { user, error, invite } = await upsertUser(profile);
     if (error) {
       await audit(req, "login_refused", "app_user", null, { username: profile.username, source: "ad", motif: error });
       return res.status(403).json({ error });
     }
     await openSession(req, user);
+    if (invite) await audit(req, "droits", "app_user", user.id, { text: `Accès préparé par ${invite.created_by} appliqué à la première connexion : rôle ${invite.role}`, invite: invite.id }, user.display_name);
     await audit(req, "login", "app_user", user.id, { source: "ad" }, user.display_name);
     res.json(req.session.user);
   } catch (e) {

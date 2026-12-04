@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useStore } from "../model/store";
 import type { Entity, EntityType, RelationKind } from "../model/types";
 import { RELATIONS, TYPES, fieldsFor, riskScore, fieldVisible } from "../model/schema";
@@ -19,11 +19,35 @@ const empty = (v: any) => v === undefined || v === null || v === "" || (Array.is
 
 type Tab = "fiche" | "liens" | "flux" | "conformite" | "historique";
 
-export function EntityPanel({ id, onClose, startEditing }: { id: string; onClose: () => void; startEditing?: boolean }) {
+/**
+ * Fiche d'un objet, dans une fenêtre au centre de l'écran, sur toutes les pages.
+ * (« docked » : ancien panneau à droite, gardé en option.)
+ */
+export function EntityPanel({ id, onClose, startEditing, docked }: { id: string; onClose: () => void; startEditing?: boolean; docked?: boolean }) {
   const db = useStore((s) => s.db);
   const e = db.entities[id];
   const [tab, setTab] = useState<Tab>("fiche");
   const [edit, setEdit] = useState(!!startEditing);
+  // Échap ferme la fiche, sauf pendant une modification (rien ne se perd par mégarde)
+  // La fiche passe au-dessus des autres fenêtres : Échap la ferme elle seule, la fenêtre d'en dessous reste
+  useEffect(() => {
+    if (docked) return;
+    const k = (ev: KeyboardEvent) => {
+      if (ev.key !== "Escape") return;
+      ev.stopPropagation();
+      if (!edit) onClose();
+    };
+    window.addEventListener("keydown", k, true);
+    return () => window.removeEventListener("keydown", k, true);
+  }, [edit, onClose, docked]);
+  const frame = (node: React.ReactElement) =>
+    docked ? (
+      node
+    ) : (
+      <div className="panel-overlay" onMouseDown={(ev) => ev.target === ev.currentTarget && !edit && onClose()}>
+        {node}
+      </div>
+    );
   const canWrite = useStore((s) => s.canWrite);
   const canEdit = useStore((s) => s.canEdit);
   const validate = useStore((s) => s.validateEntity);
@@ -37,8 +61,8 @@ export function EntityPanel({ id, onClose, startEditing }: { id: string; onClose
   const watchMarket = useStore((s) => s.watchMarket);
   const notify = useStore((s) => s.notify);
   if (!e)
-    return (
-      <aside className="panel">
+    return frame(
+      <aside className={`panel ${docked ? "" : "center"}`}>
         <div className="panel-h">
           <span className="muted">Objet supprimé</span>
           <button className="icon-btn" onClick={onClose}>
@@ -52,8 +76,8 @@ export function EntityPanel({ id, onClose, startEditing }: { id: string; onClose
   const flows = Object.values(db.entities).filter((f) => f.type === "flow" && (f.f.source === id || f.f.target === id || f.f.via === id)).length;
   const asm = db.assessments.filter((a) => a.entityId === id).length;
 
-  return (
-    <aside className="panel">
+  return frame(
+    <aside className={`panel ${docked ? "" : "center"}`} role="dialog" aria-modal={!docked} aria-label={e.name}>
       <div className="panel-h" style={{ borderTop: `3px solid ${m.color}` }}>
         <div className="grow">
           <div className="row gap-s">
@@ -76,9 +100,14 @@ export function EntityPanel({ id, onClose, startEditing }: { id: string; onClose
             Valider la déclaration
           </Btn>
         )}
-        {!edit && canEdit(e) && (
+        {!edit && canEdit(e) && e.type === "application" && (
+          <Btn small kind={declarant ? "primary" : "default"} icon="ListChecks" title="Étape par étape, à partir de la première étape pas finie" onClick={() => (window as any).__complete(e.id)}>
+            Compléter
+          </Btn>
+        )}
+        {!edit && canEdit(e) && !(declarant && e.type === "application") && (
           <Btn small icon="Pencil" onClick={() => (setEdit(true), setTab("fiche"))}>
-            Modifier
+            {e.type === "application" ? "Tout modifier" : "Modifier"}
           </Btn>
         )}
         {canMap && !["flow", "risk", "device", "profile", "arrival"].includes(e.type) && (
@@ -208,8 +237,9 @@ function ReadFields({ e }: { e: Entity }) {
           </div>
         </div>
       )}
+      <div className="read-groups">
       {filled.map((g) => (
-        <div key={g}>
+        <div key={g} className="read-group">
           <div className="group-t">{g}</div>
           <dl className="kv">
             {shown
@@ -227,6 +257,7 @@ function ReadFields({ e }: { e: Entity }) {
           </dl>
         </div>
       ))}
+      </div>
       {blank.length > 0 && <div className="muted small">Non renseigné : {blank.join(", ")}.</div>}
       {e.f.validatedBy && (
         <div className="muted small">
@@ -352,7 +383,7 @@ export function EditForm({ e, onDone, onCreated }: { e: Partial<Entity> & { type
   // Un déclarant ne retire que ses propres déclarations encore en attente
   const canDelete = role !== "declarant" || (e.f?.validation === "À valider" && e.f?.declaredBy === me);
   // Un code court n'a de sens que pour les objets techniques qu'on cite souvent (serveurs, processus, données)
-  const showCode = ["infra", "process", "data"].includes(e.type) || !!e.code;
+  const showCode = ["infra", "process", "data"].includes(e.type) || (!!e.code && e.type !== "application");
   // Nom proposé quand il se déduit : « Source → Destination » pour un flux, « Type – site – n° de série » pour un matériel
   const autoName =
     e.type === "flow" && f.source && f.target
@@ -399,7 +430,7 @@ export function EditForm({ e, onDone, onCreated }: { e: Partial<Entity> & { type
             <input value={code} onChange={(ev) => setCode(ev.target.value)} placeholder="ex. ERP" />
           </label>
         )}
-        {e.type !== "arrival" && e.type !== "device" && <label className="span3">
+        {e.type !== "arrival" && e.type !== "device" && (e.type !== "application" || !!desc) && <label className="span3">
           <span className="lbl">
             Description <Hint text={helpFor(e.type, "description") || "Quelques mots libres pour préciser."} />
           </span>

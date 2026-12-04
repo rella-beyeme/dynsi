@@ -78,6 +78,72 @@ adminRouter.patch("/users/:id", wrap(async (req, res) => {
   res.json({ ...u, effective_scopes: u.role === "declarant" ? effectiveScopes(u) : undefined });
 }));
 
+// ---------------------------------------------------------------------
+// Accès préparés : rôle et périmètres fixés par adresse e-mail avant la
+// première connexion. Si la personne s'est déjà connectée, son compte est
+// mis à jour tout de suite.
+// ---------------------------------------------------------------------
+adminRouter.get("/invites", wrap(async (req, res) => {
+  const rows = (await q(
+    `SELECT i.*, u.display_name AS used_by_name FROM user_invite i LEFT JOIN app_user u ON u.id = i.used_by
+     WHERE i.used_at IS NULL OR i.used_at > now() - interval '30 days' ORDER BY i.used_at IS NOT NULL, i.created_at DESC LIMIT 500`
+  )).rows;
+  res.json(rows);
+}));
+
+adminRouter.post("/invites", wrap(async (req, res) => {
+  const b = req.body || {};
+  const me = req.session.user;
+  const role = ROLE_NAMES.includes(b.role) ? b.role : "declarant";
+  if (!canManage(me, null, role)) return res.status(403).json({ error: "Seul un super administrateur peut préparer un accès administrateur" });
+  const scopes = role === "declarant" ? cleanScopes(b.scopes) : {};
+  const note = String(b.note || "").trim().slice(0, 300) || null;
+  const raw = Array.isArray(b.emails) ? b.emails : String(b.emails || b.email || "").split(/[\s,;]+/);
+  const emails = [...new Set(raw.map((x) => String(x).trim().toLowerCase().replace(/^<|>$/g, "")).filter(Boolean))].slice(0, 300);
+  if (!emails.length) return res.status(400).json({ error: "Indiquez au moins une adresse e-mail" });
+  const name = emails.length === 1 ? String(b.display_name || "").trim().slice(0, 120) || null : null;
+  const out = { prepared: [], applied: [], invalid: [], refused: [] };
+  const detail = `rôle ${role}${role === "declarant" ? `, périmètres : ${scopesText(effectiveScopes({ scopes }))}` : ""}`;
+  for (const email of emails) {
+    if (!EMAIL.test(email)) {
+      out.invalid.push(email);
+      continue;
+    }
+    // Déjà connectée par Microsoft ou l'AD : on met son compte à jour directement
+    const users = (await q("SELECT * FROM app_user WHERE auth_source IN ('entra','ad') AND (lower(email)=$1 OR lower(username)=$1)", [email])).rows;
+    if (users.length) {
+      for (const u of users) {
+        if (u.id === me.id || !canManage(me, u.role, role)) {
+          out.refused.push(email);
+          continue;
+        }
+        await q("UPDATE app_user SET role=$2, role_locked=true, scopes=$3 WHERE id=$1", [u.id, role, scopes]);
+        await audit(req, "droits", "app_user", u.id, { text: `Accès fixé par adresse e-mail : ${detail}`, before: { role: u.role, scopes: u.scopes } }, u.display_name || u.username);
+        out.applied.push(email);
+      }
+      continue;
+    }
+    const r = (await q(
+      `INSERT INTO user_invite (email, display_name, role, scopes, note, created_by) VALUES ($1,$2,$3,$4,$5,$6)
+       ON CONFLICT (email) WHERE used_at IS NULL DO UPDATE SET display_name=COALESCE(EXCLUDED.display_name, user_invite.display_name), role=EXCLUDED.role, scopes=EXCLUDED.scopes, note=EXCLUDED.note, created_by=EXCLUDED.created_by, created_at=now()
+       RETURNING id`,
+      [email, name, role, scopes, note, me.username]
+    )).rows[0];
+    await audit(req, "accès préparé", "user_invite", r.id, { text: `${detail}${note ? ` · ${note}` : ""}` }, email);
+    out.prepared.push(email);
+  }
+  res.status(201).json(out);
+}));
+
+adminRouter.delete("/invites/:id", wrap(async (req, res) => {
+  const i = (await q("SELECT * FROM user_invite WHERE id=$1 AND used_at IS NULL", [Number(req.params.id)])).rows[0];
+  if (!i) return res.status(404).json({ error: "Accès préparé introuvable ou déjà utilisé" });
+  if (!canManage(req.session.user, i.role, i.role)) return res.status(403).json({ error: "Seul un super administrateur peut retirer un accès administrateur" });
+  await q("DELETE FROM user_invite WHERE id=$1", [i.id]);
+  await audit(req, "accès retiré", "user_invite", i.id, { text: `rôle ${i.role} (jamais utilisé)` }, i.email);
+  res.json({ ok: true });
+}));
+
 /** Journal complet (connexions incluses), filtrable, exportable. */
 adminRouter.get("/audit", wrap(async (req, res) => {
   const params = [];

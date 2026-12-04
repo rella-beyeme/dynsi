@@ -400,6 +400,13 @@ docker compose exec backend node src/cli.js desactiver-tests      # après les t
 | Déclarant | Tableau de bord et référentiel des solutions, toujours. Il ajoute et modifie des fiches : chaque modification s'applique, passe au journal et est relue par la DSI. Plus les **périmètres** que l'administrateur lui ouvre (voir ci-dessous). Jamais les coûts ni les contrats. |
 | Lecteur | Consulter |
 
+**Préparer l'accès avant la première connexion.** Dans *Paramètres → Utilisateurs & droits → Préparer un accès*, saisissez une ou plusieurs adresses e-mail Microsoft, le rôle et, pour un déclarant, ses périmètres.
+- **À sa première connexion** (Microsoft ou AD), la personne reçoit ce rôle et ces périmètres, figés. L'adresse est reconnue par son e-mail ou par son identifiant de connexion.
+- **Si elle s'est déjà connectée,** son compte est mis à jour tout de suite.
+- **Le bouton « Prévenir »** ouvre la messagerie avec un texte prêt à envoyer.
+- **Droits :** seul un super administrateur prépare un accès administrateur. Chaque préparation, retrait et application passe au journal.
+- **Sans préparation,** la personne entre comme déclarant (`DEFAULT_ROLE=declarant`) et l'administrateur ajuste son rôle ensuite.
+
 **Périmètres des déclarants.** Ils se règlent dans *Paramètres → Utilisateurs & droits*, colonne « Périmètres », en cliquant sur « modifier ». Pour chaque périmètre, on choisit « Aucun accès », « Consulter » ou « Ajouter et modifier ».
 
 | Périmètre | Consulter | Ajouter et modifier |

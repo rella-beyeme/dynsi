@@ -25,8 +25,11 @@ export const TYPE_MAP: Record<string, string> = {
 const DEP_TO_CRIT: Record<string, string> = { Forte: "Élevée", Moyenne: "Moyenne", Faible: "Faible" };
 const ALT_MAP: Record<string, string> = { "À étudier": "Analysée", Retenue: "À prioriser" };
 
-export function migrateSolution(f: Record<string, any>): Record<string, any> {
+export function migrateSolution(f: Record<string, any>, description?: string): Record<string, any> {
   const o = { ...f };
+  // « Description » rejoint « À quoi elle sert » (les deux faisaient doublon)
+  const d = (description || "").trim();
+  if (d && !String(o.businessPurpose || "").includes(d)) o.businessPurpose = o.businessPurpose ? `${o.businessPurpose}\n\n${d}` : d;
   // Une solution peut avoir plusieurs types : toujours une liste
   const types: string[] = Array.isArray(o.solutionType) ? o.solutionType : o.solutionType ? [o.solutionType] : [];
   if (types.length) o.solutionType = [...new Set(types.map((t) => TYPE_MAP[t] || t))];
@@ -44,7 +47,7 @@ export function migrateSolution(f: Record<string, any>): Record<string, any> {
 
 /** Version 5 du stockage navigateur (démonstration) */
 export function migrateDB(db: DB): DB {
-  for (const e of Object.values(db.entities)) if (e.type === "application") e.f = migrateSolution(e.f);
+  for (const e of Object.values(db.entities)) if (e.type === "application") (e.f = migrateSolution(e.f, e.description)), (e.description = undefined);
   for (const d of db.diagrams) if (d.published === undefined) d.published = true;
   db.version = 5;
   return db;

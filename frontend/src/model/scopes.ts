@@ -64,7 +64,12 @@ export function writable(s: Scopes): Set<EntityType> {
 }
 
 /** Modèle qui correspond exactement à ces périmètres, s'il y en a un */
-export const presetOf = (s: Scopes) => PRESETS.find((p) => JSON.stringify(mergeScopes({ solutions: "write" }, p.scopes)) === JSON.stringify(mergeScopes({ solutions: "write" }, s)));
+/** Modèle correspondant à ces périmètres (l'ordre des clés, changé par la base, ne compte pas) */
+const sig = (s: Scopes) => {
+  const m = mergeScopes({ solutions: "write" }, s);
+  return SCOPE_DEFS.map((d) => `${d.key}:${m[d.key] || ""}`).join("|");
+};
+export const presetOf = (s: Scopes) => PRESETS.find((p) => sig(p.scopes) === sig(s));
 
 export const scopesText = (s: Scopes) =>
   SCOPE_DEFS.filter((d) => s[d.key])

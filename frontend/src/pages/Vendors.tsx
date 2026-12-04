@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { byType, useStore } from "../model/store";
 import type { VendorAnswer } from "../model/types";
 import { VENDOR_QUESTIONS } from "../model/schema";
-import { Badge, Bar, Btn, Card, Crit, EntityLink, Icon, fmtDate, openEntity } from "../ui/kit";
+import { Badge, Bar, Btn, Card, Crit, EntityLink, Icon, Modal, fmtDate, openEntity } from "../ui/kit";
 import { vendorScore } from "./Dashboard";
 
 const scoreColor = (s?: number) => (s === undefined ? "#94a3b8" : s >= 80 ? "#018752" : s >= 60 ? "#d97706" : "#EF3125");
@@ -12,7 +12,8 @@ export default function Vendors() {
   const save = useStore((s) => s.saveVendorAnswers);
   const notify = useStore((s) => s.notify);
   const vendors = byType(db, "vendor");
-  const [sel, setSel] = useState(() => [...vendors].filter((x) => vendorScore(db, x.id) !== undefined).sort((a, b) => vendorScore(db, a.id)! - vendorScore(db, b.id)!)[0]?.id || vendors[0]?.id);
+  // L'évaluation d'un fournisseur s'ouvre dans une fenêtre au centre, au clic sur sa ligne
+  const [sel, setSel] = useState<string | undefined>();
   const v = sel ? db.entities[sel] : undefined;
   const [answers, setAnswers] = useState<VendorAnswer[]>([]);
   useEffect(() => {
@@ -42,7 +43,7 @@ export default function Vendors() {
           Fournisseur
         </Btn>
       </div>
-      <div className="grid-vendor">
+      <div>
         <Card pad={false}>
           <table className="tbl">
             <thead>
@@ -83,19 +84,25 @@ export default function Vendors() {
           </table>
         </Card>
         {v && (
-          <Card
+          <Modal
+            wide
+            onClose={() => setSel(undefined)}
             title={
               <span className="row gap-s">
                 {v.name} <Badge color={scoreColor(draftScore)}>{draftScore !== undefined ? `${draftScore} %` : "non évalué"}</Badge>
               </span>
             }
-            actions={
+            footer={
               <>
-                <Btn small icon="PanelRightOpen" onClick={() => openEntity(v.id)}>
-                  Fiche
+                <Btn icon="PanelRightOpen" onClick={() => (setSel(undefined), openEntity(v.id))}>
+                  Ouvrir la fiche
                 </Btn>
-                <Btn small icon="Send" onClick={sendQuestionnaire}>
+                <Btn icon="Send" onClick={sendQuestionnaire}>
                   Envoyer le questionnaire
+                </Btn>
+                <span className="grow" />
+                <Btn kind="primary" icon="Check" onClick={() => (save(v.id, answers), notify("Évaluation enregistrée"))}>
+                  Enregistrer l'évaluation
                 </Btn>
               </>
             }
@@ -127,11 +134,6 @@ export default function Vendors() {
                   );
                 })}
               </ol>
-              <div className="row gap-s">
-                <Btn kind="primary" icon="Check" onClick={() => (save(v.id, answers), notify("Évaluation enregistrée"))}>
-                  Enregistrer l'évaluation
-                </Btn>
-              </div>
               {actions.length > 0 && (
                 <div>
                   <div className="group-t">
@@ -147,7 +149,7 @@ export default function Vendors() {
                 </div>
               )}
             </div>
-          </Card>
+          </Modal>
         )}
       </div>
     </div>
