@@ -31,28 +31,32 @@ const Studio = lazy(() => import("./pages/Studio"));
 
 type Role = ReturnType<ReturnType<typeof useStore.getState>["role"]>;
 const DSI: Role[] = ["superadmin", "admin", "editor"];
+/** Pilotage : la DSI et les contributeurs métier */
+const PILOT: Role[] = [...DSI, "business"];
+const ADMIN: Role[] = ["superadmin", "admin"];
 const NAV: { id: Page; label: string; icon: string; section?: string; roles?: Role[]; scope?: ScopeKey }[] = [
   { id: "accueil", label: "Tableau de bord", icon: "LayoutDashboard", scope: "solutions" },
   { id: "referentiel", label: "Référentiel SI", icon: "Library", section: "Cartographier", scope: "solutions" },
   { id: "usages", label: "Qui utilise quoi ?", icon: "Grid3x3", scope: "cartographie" },
   { id: "carto", label: "Cartographie", icon: "Network", scope: "cartographie" },
   { id: "studio", label: "Studio de schémas", icon: "PenTool", scope: "cartographie" },
-  { id: "decouverte", label: "Découverte", icon: "Radar" },
-  { id: "couts", label: "Coûts & dépendances", icon: "Coins", section: "Piloter" },
-  { id: "conformite", label: "Conformité NIS 2", icon: "ShieldCheck" },
-  { id: "risques", label: "Risques", icon: "ShieldAlert" },
-  { id: "fournisseurs", label: "Fournisseurs", icon: "Handshake" },
+  { id: "decouverte", label: "Découverte", icon: "Radar", roles: DSI },
+  { id: "couts", label: "Coûts & dépendances", icon: "Coins", section: "Piloter", roles: PILOT },
+  { id: "conformite", label: "Conformité NIS 2", icon: "ShieldCheck", roles: PILOT },
+  { id: "risques", label: "Risques", icon: "ShieldAlert", roles: PILOT },
+  { id: "fournisseurs", label: "Fournisseurs", icon: "Handshake", roles: PILOT },
   { id: "capacite", label: "Capacité des serveurs", icon: "Server", section: "Infrastructure", roles: DSI, scope: "infra" },
   { id: "parc", label: "Parc & PRA", icon: "Laptop", roles: DSI, scope: "parc" },
   { id: "arrivees", label: "Arrivées", icon: "UserPlus", roles: DSI, scope: "arrivees" },
-  { id: "journal", label: "Journal d'audit", icon: "History", section: "Administrer" },
-  { id: "parametres", label: "Paramètres", icon: "Settings" },
+  { id: "journal", label: "Journal d'audit", icon: "History", section: "Administrer", roles: ADMIN },
+  { id: "parametres", label: "Paramètres", icon: "Settings", roles: ADMIN },
 ];
 /** Le déclarant voit son tableau de bord, le référentiel (section « Cartographier ») et
  *  les pages des périmètres que l'administrateur lui a ouverts. Les titres de section
  *  suivent les pages réellement affichées. */
 export function navFor(role: Role, scopes: Scopes = {}) {
-  const items = role === "declarant" ? NAV.filter((n) => n.scope && has(scopes, n.scope)) : NAV.filter((n) => !n.roles || n.roles.includes(role));
+  // Invité : rien (il ne voit que la page d'attente)
+  const items = role === "guest" ? [] : role === "declarant" ? NAV.filter((n) => n.scope && has(scopes, n.scope)) : NAV.filter((n) => !n.roles || n.roles.includes(role));
   const out: typeof NAV = [];
   let section: string | undefined;
   for (const n of NAV) {
@@ -189,6 +193,7 @@ export default function App() {
                 <Icon name={n.icon} size={17} />
                 <span>{n.label}</span>
                 {n.id === "decouverte" && pending > 0 && <span className="nav-badge">{pending}</span>}
+                {n.id === "parametres" && (db.pendingAccess || []).length > 0 && <span className="nav-badge" title="Personnes connectées en attente d'un accès">{db.pendingAccess!.length}</span>}
                 {n.id === "accueil" && toValidate + toReview > 0 && canWrite("validate") && <span className="nav-badge" title="Déclarations à valider et modifications à relire">{toValidate + toReview}</span>}
                 {n.id === "referentiel" && role === "declarant" && myQuestions > 0 && <span className="nav-badge" title="Questions de la DSI">{myQuestions}</span>}
               </button>
@@ -304,7 +309,7 @@ const DEMO_USERS: [string, keyof typeof ROLE_LABEL][] = [
   ["Équipe dev (déclarant)", "declarant"],
   ["Contributeur Qualité", "business"],
   ["Référent GazElec (déclarant)", "declarant"],
-  ["Lecteur", "reader"],
+
 ];
 
 function UserMenu() {

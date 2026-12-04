@@ -2,8 +2,9 @@ import { q } from "./db.js";
 import { effectiveScopes, writableTypes } from "./scopes.js";
 import { config } from "./config.js";
 
-export const ROLES = { superadmin: 5, admin: 4, editor: 3, business: 2, declarant: 1, reader: 1 };
-export const ROLE_NAMES = ["superadmin", "admin", "editor", "business", "declarant", "reader"];
+/** « Invité » (guest) : connecté mais sans aucun accès, en attente qu'un administrateur lui donne un rôle. */
+export const ROLES = { superadmin: 5, admin: 4, editor: 3, business: 2, declarant: 1, guest: 0 };
+export const ROLE_NAMES = ["superadmin", "admin", "editor", "business", "declarant", "guest"];
 /** Le rôle « Contributeur métier » n'écrit que dans la couche métier (cf. échange prestataire). */
 export const BUSINESS_TYPES = ["process", "actor", "data"];
 export const BUSINESS_RELATIONS = ["supports", "responsible", "uses_data"];
@@ -23,6 +24,8 @@ export async function requireAuth(req, res, next) {
     // Rôle et périmètres relus à chaque requête : un changement de droits s'applique tout de suite
     s.role = u.role;
     s.scopes = u.role === "declarant" ? effectiveScopes(u) : undefined;
+    // Invité : aucune donnée, quelle que soit la route
+    if (!ROLES[u.role]) return res.status(403).json({ error: "Votre accès est en attente : un administrateur va vous donner vos droits.", code: "PENDING_ACCESS" });
     next();
   } catch (e) {
     next(e);
@@ -30,7 +33,7 @@ export async function requireAuth(req, res, next) {
 }
 
 export const requireRole = (min) => (req, res, next) =>
-  ROLES[req.session.user.role] >= ROLES[min] ? next() : res.status(403).json({ error: "Droits insuffisants" });
+  (ROLES[req.session.user.role] || 0) >= ROLES[min] && ROLES[req.session.user.role] > 0 ? next() : res.status(403).json({ error: "Droits insuffisants" });
 
 export function canWriteType(user, type) {
   if (ROLES[user.role] >= ROLES.editor) return true;

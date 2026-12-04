@@ -67,7 +67,7 @@ interface Store {
   bootstrap(): Promise<void>;
   canWrite(type?: EntityType | "diagram" | "admin" | "validate"): boolean;
   canEdit(e?: Entity): boolean;
-  role(): "superadmin" | "admin" | "editor" | "business" | "declarant" | "reader";
+  role(): "superadmin" | "admin" | "editor" | "business" | "declarant" | "guest";
   /** Périmètres effectifs du déclarant (vide pour les autres rôles) */
   scopes(): Scopes;
   /** Ce que l'utilisateur peut consulter (déclarant : selon ses périmètres) */
@@ -143,7 +143,7 @@ export const useStore = create<Store>((set, get) => {
       set({ db: db as DB, me, ready: true });
     },
     role() {
-      return (DEMO ? get().db.demoRole || "admin" : get().me?.role || "reader") as any;
+      return (DEMO ? get().db.demoRole || "admin" : get().me?.role || "guest") as any;
     },
     username() {
       return DEMO ? "demo." + (get().db.demoRole || "admin") : get().me?.username || "";
@@ -444,11 +444,11 @@ export const useStore = create<Store>((set, get) => {
       remote(() => api.put(`/api/custom-fields/${type}`, { fields }));
     },
     setUser(name) {
-      const roles: Record<string, DB["demoRole"]> = { "Rémi (Méthodes & Process)": "admin", "Raphaël (DSI)": "editor", "Lionel (déclarant infra)": "declarant", "Équipe dev (déclarant)": "declarant", "Contributeur Qualité": "business", "Référent GazElec (déclarant)": "declarant", Lecteur: "reader" };
+      const roles: Record<string, DB["demoRole"]> = { "Rémi (Méthodes & Process)": "admin", "Raphaël (DSI)": "editor", "Lionel (déclarant infra)": "declarant", "Équipe dev (déclarant)": "declarant", "Contributeur Qualité": "business", "Référent GazElec (déclarant)": "declarant" };
       const scopes: Record<string, Scopes> = { "Lionel (déclarant infra)": PRESETS_DEMO.infra, "Équipe dev (déclarant)": PRESETS_DEMO.dev };
       commit((d) => {
         d.currentUser = name;
-        d.demoRole = roles[name] || "reader";
+        d.demoRole = roles[name] || "declarant";
         d.demoScopes = scopes[name] || {};
       });
     },

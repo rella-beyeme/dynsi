@@ -156,7 +156,7 @@ export default function Login({ onLogged }: { onLogged: (typedPassword?: string)
                 ["editor", "Contributeur"],
                 ["business", "Contributeur métier"],
                 ["declarant", "Déclarant"],
-                ["reader", "Lecteur"],
+                ["guest", "Invité (sans accès)"],
                 ["declarant:infra", "Déclarant infra"],
                 ["declarant:dev", "Déclarant dev"],
               ].map(([r, l]) => (
@@ -256,6 +256,99 @@ export function ChangePassword({ current, onDone, onCancel }: { current?: string
         <h2>Choisissez votre mot de passe</h2>
         <p className="lg-muted">Votre mot de passe actuel est provisoire. Remplacez-le pour accéder à DynMapSI{email ? ` (${email})` : ""}.</p>
         <ChangePasswordForm current={current} email={email} onDone={onDone} onCancel={onCancel} cancelLabel="Se déconnecter" />
+      </div>
+    </Shell>
+  );
+}
+
+// =====================================================================
+// Invité : connecté, sans aucun accès. Il voit seulement cette page, dit ce
+// dont il a besoin, et attend qu'un administrateur lui donne un rôle.
+// =====================================================================
+const NEEDS: [string, string][] = [
+  ["declarer", "Déclarer les outils de ma direction"],
+  ["consulter", "Consulter la cartographie"],
+  ["infra", "Équipe infrastructure"],
+  ["dev", "Équipe développement"],
+  ["support", "Support, arrivées"],
+  ["autre", "Autre"],
+];
+export function GuestHome({ onRefresh, onLogout }: { onRefresh: () => void; onLogout: () => void }) {
+  const [me, setMe] = useState<any>();
+  const [need, setNeed] = useState("declarer");
+  const [direction, setDirection] = useState("");
+  const [note, setNote] = useState("");
+  const [err, setErr] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    api.get("/auth/me").then(setMe).catch(() => {});
+  }, []);
+  const sent = me?.access_request;
+  const send = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setErr(undefined);
+    try {
+      const r = await api.post("/auth/access-request", { need, direction, note });
+      setMe({ ...me, access_request: r.access_request });
+    } catch (x: any) {
+      setErr(x.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Shell>
+      <div className="lg-card">
+        <h2>Bonjour{me?.display_name ? ` ${String(me.display_name).split(" ")[0]}` : ""}</h2>
+        <p className="lg-muted">
+          Votre connexion à DynMapSI est bien enregistrée, mais vous n'avez pas encore d'accès. <b>Un administrateur a été prévenu</b> et va vous ajouter avec les droits qui conviennent.
+        </p>
+        {sent ? (
+          <div className="guest-sent">
+            <b>Demande envoyée le {new Date(sent.at).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })}</b>
+            <span className="lg-muted">
+              {NEEDS.find(([k]) => k === sent.need)?.[1] || sent.need}
+              {sent.direction ? ` · ${sent.direction}` : ""}
+            </span>
+            <button type="button" className="linkbtn" onClick={() => setMe({ ...me, access_request: null })}>
+              Modifier ma demande
+            </button>
+          </div>
+        ) : (
+          <form className="lg-form" onSubmit={send}>
+            <label>
+              <span>Pour aller plus vite, dites-nous ce dont vous avez besoin</span>
+              <div className="guest-needs">
+                {NEEDS.map(([k, l]) => (
+                  <button key={k} type="button" className={`btn btn-sm ${need === k ? "btn-primary" : ""}`} onClick={() => setNeed(k)}>
+                    {l}
+                  </button>
+                ))}
+              </div>
+            </label>
+            <label>
+              <span>Votre direction ou service</span>
+              <input value={direction} onChange={(e) => setDirection(e.target.value)} placeholder="ex. Finance, Logistique, Commerce détail" />
+            </label>
+            <label>
+              <span>Précisions (facultatif)</span>
+              <textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="ex. référent des outils RH, demandé par mon manager" />
+            </label>
+            {err && <div className="lg-err">{err}</div>}
+            <button className="lg-submit" disabled={busy}>
+              Envoyer ma demande
+            </button>
+          </form>
+        )}
+        <div className="row gap-s" style={{ marginTop: 14, justifyContent: "space-between" }}>
+          <button type="button" className="linkbtn" onClick={onRefresh}>
+            Vérifier si mon accès est prêt
+          </button>
+          <button type="button" className="linkbtn" onClick={onLogout}>
+            Se déconnecter
+          </button>
+        </div>
       </div>
     </Shell>
   );

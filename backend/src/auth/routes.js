@@ -42,7 +42,25 @@ authRouter.get("/me", async (req, res) => {
   // Rôle et périmètres relus en base : un changement fait par un administrateur s'applique au rechargement
   const u = (await q("SELECT * FROM app_user WHERE id=$1", [s.id]).catch(() => ({ rows: [] }))).rows[0];
   if (u?.active) Object.assign(s, { role: u.role, scopes: sessionUser(u).scopes });
-  res.json(s);
+  res.json(u?.role === "guest" ? { ...s, access_request: u.access_request || null } : s);
+});
+
+/**
+ * Invité : il précise ce dont il a besoin ; les administrateurs le voient dans
+ * Paramètres → Utilisateurs & droits (et l'alerte du tableau de bord).
+ */
+const NEEDS = ["declarer", "consulter", "infra", "dev", "support", "autre"];
+authRouter.post("/access-request", async (req, res) => {
+  const s = req.session.user;
+  if (!s) return res.status(401).json({ error: "Non connecté" });
+  const u = (await q("SELECT * FROM app_user WHERE id=$1 AND active", [s.id])).rows[0];
+  if (!u || u.role !== "guest") return res.status(400).json({ error: "Vous avez déjà un accès" });
+  const b = req.body || {};
+  const str = (v, n) => (typeof v === "string" ? v.trim().slice(0, n) : "");
+  const request = { need: NEEDS.includes(b.need) ? b.need : "autre", direction: str(b.direction, 120), note: str(b.note, 500), at: new Date().toISOString() };
+  await q("UPDATE app_user SET access_request=$2 WHERE id=$1", [u.id, request]);
+  await audit(req, "demande d'accès", "app_user", u.id, { text: `${request.need}${request.direction ? ` · ${request.direction}` : ""}${request.note ? ` · ${request.note}` : ""}` }, u.display_name || u.username);
+  res.json({ ok: true, access_request: request });
 });
 
 // ---- Entra ID (SSO Windows / Microsoft 365) ----
@@ -166,9 +184,9 @@ async function adLogin(req, res, username, password) {
 // ---- Connexion de démonstration (jamais en production) ----
 authRouter.post("/dev/login", async (req, res) => {
   if (!config.devLogin) return res.status(404).end();
-  const role = ["superadmin", "admin", "editor", "business", "declarant", "reader"].includes(req.body?.role) ? req.body.role : "reader";
+  const role = ["superadmin", "admin", "editor", "business", "declarant", "guest"].includes(req.body?.role) ? req.body.role : "guest";
   const preset = role === "declarant" && PRESETS[req.body?.preset] ? req.body.preset : "";
-  const names = { superadmin: "Super administrateur (démo)", admin: "Rémi (Méthodes & Process)", editor: "Raphaël (DSI)", business: "Contributeur Qualité", declarant: "Référent GazElec (déclarant)", reader: "Lecteur" };
+  const names = { superadmin: "Super administrateur (démo)", admin: "Rémi (Méthodes & Process)", editor: "Raphaël (DSI)", business: "Contributeur Qualité", declarant: "Référent GazElec (déclarant)", guest: "Nouvel arrivant (invité)" };
   const presetNames = { infra: "Lionel (déclarant infra)", dev: "Équipe dev (déclarant)", support: "Support (déclarant arrivées)" };
   const r = await q(
     `INSERT INTO app_user (username, auth_source, display_name, role, scopes, last_login_at) VALUES ($1,'dev',$2,$3,$4, now())

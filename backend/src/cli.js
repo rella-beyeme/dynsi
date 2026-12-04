@@ -11,7 +11,7 @@ import { hashPassword, generatePassword } from "./auth/password.js";
 import { PRESETS } from "./scopes.js";
 
 const EMAIL = /^[^\s@]{1,100}@[^\s@]{1,100}\.[^\s@]{2,20}$/;
-const ROLE_FR = { superadmin: "Super administrateur", admin: "Administrateur", editor: "Contributeur (DSI)", business: "Contributeur métier", declarant: "Déclarant", reader: "Lecteur" };
+const ROLE_FR = { superadmin: "Super administrateur", admin: "Administrateur", editor: "Contributeur (DSI)", business: "Contributeur métier", declarant: "Déclarant", guest: "Invité" };
 const log = (action, id, label, text) =>
   q("INSERT INTO audit_log (user_id, username, action, target_type, target_id, target_label, detail) VALUES (NULL,'Console serveur',$1,'app_user',$2,$3,$4)", [action, String(id), label, { text }]);
 
@@ -45,7 +45,7 @@ try {
   } else if (cmd === "comptes-test") {
     // Un compte par rôle, plus un déclarant par modèle d'accès (infra, dev, support)
     const accounts = [
-      ...["superadmin", "admin", "editor", "business", "declarant", "reader"].map((role) => [role, `test.${role}@dynmapsi.local`, ROLE_FR[role], {}]),
+      ...["superadmin", "admin", "editor", "business", "declarant", "guest"].map((role) => [role, `test.${role}@dynmapsi.local`, ROLE_FR[role], {}]),
       ["declarant", "test.declarant.infra@dynmapsi.local", "Déclarant infra", PRESETS.infra],
       ["declarant", "test.declarant.dev@dynmapsi.local", "Déclarant dev", PRESETS.dev],
       ["declarant", "test.declarant.support@dynmapsi.local", "Déclarant support", PRESETS.support],

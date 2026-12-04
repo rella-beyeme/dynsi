@@ -125,8 +125,19 @@ dataRouter.get("/bootstrap", wrap(async (req, res) => {
     q("SELECT * FROM custom_field"),
     q("SELECT key, value FROM app_setting"),
   ]);
-  // Déclarant : seulement les données de ses périmètres, sans les coûts ni les contrats
   const u = user(req);
+  // Contributeur métier : la cartographie et le pilotage, pas l'exploitation de la DSI
+  // (parc, arrivées, profils de poste, découverte réseau)
+  if (u.role === "business") {
+    const hidden = new Set(["device", "profile", "arrival"]);
+    ents.rows = ents.rows.filter((r) => !hidden.has(r.type));
+    const seen = new Set(ents.rows.map((r) => r.id));
+    rels.rows = rels.rows.filter((r) => seen.has(r.from_id) && seen.has(r.to_id));
+    srcs.rows = [];
+    disc.rows = [];
+    aud.rows = aud.rows.filter((a) => !a.target_id || seen.has(a.target_id));
+  }
+  // Déclarant : seulement les données de ses périmètres, sans les coûts ni les contrats
   if (u.role === "declarant") {
     const sc = u.scopes || { solutions: "write" };
     const readable = readableTypes(sc);
@@ -167,6 +178,11 @@ dataRouter.get("/bootstrap", wrap(async (req, res) => {
     audit: aud.rows.map((a) => ({ id: String(a.id), at: a.at, by: a.username || "Système", action: ACTION_FR[a.action] || a.action, target: a.target_label || a.target_id || "", targetType: a.target_type || undefined, targetId: a.target_id || undefined, detail: a.detail?.text || undefined })),
     customFields: Object.fromEntries(cfs.rows.map((c) => [c.entity_type, c.fields])),
     settings: Object.fromEntries(sets.rows.filter((r) => SETTINGS.includes(r.key)).map((r) => [r.key, r.value])),
+    // Administrateurs : personnes connectées sans accès, à qui donner un rôle
+    pendingAccess:
+      ROLES[u.role] >= ROLES.admin
+        ? (await q("SELECT id, display_name, username, email, access_request, last_login_at FROM app_user WHERE role='guest' AND active ORDER BY last_login_at DESC NULLS LAST LIMIT 200")).rows
+        : [],
   });
 }));
 
@@ -558,14 +574,19 @@ dataRouter.delete("/diagrams/:id", wrap(async (req, res) => {
 // ---------------------------------------------------------------------
 // Vues enregistrées et modèle de données
 // ---------------------------------------------------------------------
+const canSaveView = (u) => u.role !== "declarant" || canSeeMap(u.scopes || {});
 dataRouter.put("/views/:id", wrap(async (req, res) => {
+  if (!canSaveView(user(req))) throw new HttpError(403, "Droits insuffisants");
   const { name, ...params } = req.body || {};
   delete params.id; delete params.createdBy; delete params.createdAt;
   await q(`INSERT INTO saved_view (id, name, params, created_by) VALUES ($1,$2,$3,$4) ON CONFLICT (id) DO UPDATE SET name=EXCLUDED.name, params=EXCLUDED.params`, [req.params.id, str(name, 200), params, who(req)]);
   res.json({ ok: true });
 }));
 dataRouter.delete("/views/:id", wrap(async (req, res) => {
-  await q("DELETE FROM saved_view WHERE id=$1", [req.params.id]);
+  const u = user(req);
+  // Une vue enregistrée se retire par son auteur, ou par la DSI
+  const r = await q(ROLES[u.role] >= ROLES.editor ? "DELETE FROM saved_view WHERE id=$1" : "DELETE FROM saved_view WHERE id=$1 AND created_by=$2", ROLES[u.role] >= ROLES.editor ? [req.params.id] : [req.params.id, who(req)]);
+  if (!r.rowCount) throw new HttpError(403, "Seul l'auteur de la vue ou la DSI peut la retirer");
   res.json({ ok: true });
 }));
 

@@ -41,7 +41,7 @@ Successeur de DynDraw : le dessin n'est plus la base de données. Chaque forme d
 - **Studio :**
   - brouillons personnels, puis publication ;
   - zoom limité à 100 % ;
-  - lecture seule pour les lecteurs ;
+  - lecture seule pour ceux qui ne dessinent pas ;
   - une flèche entre deux étapes de processus devient un lien « puis ».
 - **Veille du marché (DSI) :** alternatives à une solution, via le serveur IA s'il est configuré.
 - **Déclarants à périmètres :**
@@ -59,7 +59,7 @@ Successeur de DynDraw : le dessin n'est plus la base de données. Chaque forme d
 - **Stack** : PostgreSQL 16 · API Node.js/Express · front React (Vite) servi par nginx · Docker Compose
 - **Connexion** : SSO Microsoft Entra ID **et** Active Directory local (LDAPS), au choix sur l'écran de connexion
 - **Connexion** : Microsoft Entra ID (SSO), Active Directory (LDAPS) et comptes locaux DynMapSI (e-mail + mot de passe haché par scrypt, à changer à la première connexion, verrouillage après 5 erreurs)
-- **Droits** : Super administrateur, Administrateur, Contributeur, Contributeur métier, Déclarant, Lecteur, attribués à partir des groupes AD, des rôles Entra ou à la main pour les comptes locaux
+- **Droits** : Super administrateur, Administrateur, Contributeur, Contributeur métier, Déclarant, Invité (aucun accès), attribués à partir des groupes AD, des rôles Entra ou à la main pour les comptes locaux
 - **Studio** : Excalidraw `0.18.0-9c2e462` (build de la branche principale du 24/11/2026, plus récent que la version stable 0.18.1), épinglé à cette version exacte
 
 | Rôle | Peut faire |
@@ -69,7 +69,7 @@ Successeur de DynDraw : le dessin n'est plus la base de données. Chaque forme d
 | Contributeur | Créer et modifier tous les objets, liens, évaluations, schémas ; valider une version de schéma et les déclarations |
 | Contributeur métier | Couche métier uniquement : processus, acteurs, données, et leurs liens ; dessiner |
 | Déclarant | Déclarer les solutions de son service (fiche « À valider »), les modifier ou les retirer tant que la DSI ne les a pas validées ; consulter le reste |
-| Lecteur | Consulter, naviguer dans les cartes, enregistrer des vues |
+| Invité | Rien : page d'attente après une première connexion sans accès préparé ; l'administrateur est prévenu |
 
 ## Traçabilité (ISO 27001)
 

@@ -27,8 +27,10 @@ export const config = {
   // Comptes locaux (e-mail + mot de passe), gérés par les administrateurs dans DynMapSI
   localAuth: bool(env.LOCAL_AUTH, true),
   // Rôle des personnes connectées sans groupe DynMapSI : 'declarant' pendant la collecte,
-  // '' = accès refusé, 'reader' = lecteur
-  defaultRole: ["declarant", "reader"].includes(env.DEFAULT_ROLE) ? env.DEFAULT_ROLE : "",
+  // Première connexion Microsoft ou AD sans accès préparé : « guest » (invité, aucun accès,
+  // l'administrateur est prévenu) ; « declarant » seulement si NEW_USER_ROLE=declarant.
+  // (L'ancien réglage DEFAULT_ROLE n'est plus lu.)
+  defaultRole: env.NEW_USER_ROLE === "declarant" ? "declarant" : "guest",
   db: {
     host: env.POSTGRES_HOST || "db",
     port: Number(env.POSTGRES_PORT || 5432),
@@ -50,7 +52,6 @@ export const config = {
       editor: list(env.ENTRA_EDITOR || "DynMapSI.Editor"),
       business: list(env.ENTRA_BUSINESS || "DynMapSI.Business"),
       declarant: list(env.ENTRA_DECLARANT || "DynMapSI.Declarant"),
-      reader: list(env.ENTRA_READER || "DynMapSI.Reader"),
     },
     // Modèles d'accès des déclarants (périmètres) donnés par un rôle d'application
     presets: {
@@ -75,7 +76,6 @@ export const config = {
       editor: list(env.LDAP_GROUP_EDITOR),
       business: list(env.LDAP_GROUP_BUSINESS),
       declarant: list(env.LDAP_GROUP_DECLARANT),
-      reader: list(env.LDAP_GROUP_READER),
     },
     // Modèles d'accès des déclarants donnés par un groupe AD
     presets: {

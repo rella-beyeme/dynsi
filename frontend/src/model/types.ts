@@ -252,11 +252,13 @@ export interface DB {
   customFields: Partial<Record<EntityType, FieldDef[]>>;
   /** Réglages des administrateurs (catalogue des types de matériel) */
   settings?: { deviceCatalog?: any };
+  /** Administrateurs : personnes connectées sans accès (invités) */
+  pendingAccess?: { id: number; display_name?: string; username: string; email?: string; access_request?: { need: string; direction?: string; note?: string; at: string } | null; last_login_at?: string }[];
   currentUser: string;
   /** Serveur : un serveur IA est configuré pour la veille du marché */
   ai?: boolean;
   /** Mode démonstration : rôle simulé de l'utilisateur courant */
-  demoRole?: "admin" | "editor" | "business" | "declarant" | "reader";
+  demoRole?: "admin" | "editor" | "business" | "declarant";
   /** Démonstration : périmètres du déclarant simulé */
   demoScopes?: Record<string, "read" | "write">;
 }

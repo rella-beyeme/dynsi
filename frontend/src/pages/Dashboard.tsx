@@ -97,6 +97,20 @@ export default function Dashboard() {
         </div>
       </div>
 
+      {(db.pendingAccess || []).length > 0 && (
+        <div className="callout warn mb">
+          <Icon name="UserRoundPlus" />
+          <div className="grow">
+            <b>{db.pendingAccess!.length} personne(s) se sont connectées et attendent un accès</b> :{" "}
+            {db.pendingAccess!.slice(0, 5).map((p) => p.display_name || p.username).join(", ")}
+            {db.pendingAccess!.length > 5 ? "…" : ""}. Elles ne voient rien tant que vous ne leur donnez pas de rôle.
+          </div>
+          <button className="btn btn-sm btn-primary" onClick={() => go("parametres")}>
+            Donner les accès
+          </button>
+        </div>
+      )}
+
       {canWrite("validate") && declared.length > 0 && (
         <Card title={<>Fiches à confirmer <Badge color="#b45309">{declared.length}</Badge></>} className="mb">
           <p className="muted small">Solutions pré-remplies par la DSI ou déclarées par les référents métier. Vérifiez la fiche avec la direction concernée (voir « Qui utilise quoi ? »), complétez-la, puis validez : elle entre alors dans les coûts et les tableaux de bord.</p>

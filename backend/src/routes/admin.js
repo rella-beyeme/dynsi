@@ -17,14 +17,14 @@ const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).cat
 
 adminRouter.get("/users", wrap(async (req, res) => {
   const rows = (await q(`SELECT id, username, auth_source, display_name, email, role, role_locked, active, last_login_at, created_at,
-      must_change_password, is_test, (locked_until IS NOT NULL AND locked_until > now()) AS locked, scopes, scopes_groups
+      must_change_password, is_test, (locked_until IS NOT NULL AND locked_until > now()) AS locked, scopes, scopes_groups, access_request
     FROM app_user ORDER BY active DESC, display_name`)).rows;
   res.json(rows.map((r) => ({ ...r, effective_scopes: r.role === "declarant" ? effectiveScopes(r) : undefined })));
 }));
 
 /** Seul un super administrateur gère les comptes administrateurs et super administrateurs. */
 const canManage = (me, targetRole, newRole) =>
-  me.role === "superadmin" || (ROLES[targetRole || "reader"] < ROLES.admin && ROLES[newRole || "reader"] < ROLES.admin);
+  me.role === "superadmin" || ((ROLES[targetRole || "guest"] ?? 0) < ROLES.admin && (ROLES[newRole || "guest"] ?? 0) < ROLES.admin);
 const EMAIL = /^[^\s@]{1,100}@[^\s@]{1,100}\.[^\s@]{2,20}$/;
 
 /** Création d'un compte local : mot de passe provisoire affiché une seule fois, à changer à la 1re connexion. */
@@ -32,7 +32,7 @@ adminRouter.post("/users/local", wrap(async (req, res) => {
   const b = req.body || {};
   const email = String(b.email || "").trim().toLowerCase();
   const name = String(b.display_name || "").trim().slice(0, 120) || email;
-  const role = ROLE_NAMES.includes(b.role) ? b.role : "reader";
+  const role = ROLE_NAMES.includes(b.role) ? b.role : "guest";
   if (!EMAIL.test(email)) return res.status(400).json({ error: "Adresse e-mail invalide" });
   if (!canManage(req.session.user, null, role)) return res.status(403).json({ error: "Seul un super administrateur peut créer un compte administrateur" });
   if ((await q("SELECT 1 FROM app_user WHERE auth_source='local' AND lower(username)=$1", [email])).rowCount) return res.status(409).json({ error: "Un compte local existe déjà avec cet e-mail" });
@@ -71,7 +71,8 @@ adminRouter.patch("/users/:id", wrap(async (req, res) => {
   const active = typeof b.active === "boolean" ? b.active : before.active;
   // Périmètres cochés à la main (déclarants) : gardés d'une connexion à l'autre
   const scopes = b.scopes !== undefined ? cleanScopes(b.scopes) : before.scopes || {};
-  const u = (await q("UPDATE app_user SET role=$2, role_locked=$3, active=$4, scopes=$5 WHERE id=$1 RETURNING *", [id, role, locked, active, scopes])).rows[0];
+  // Un rôle donné à un invité clôt sa demande d'accès
+  const u = (await q("UPDATE app_user SET role=$2, role_locked=$3, active=$4, scopes=$5, access_request = CASE WHEN $2 = 'guest' THEN access_request ELSE NULL END WHERE id=$1 RETURNING *", [id, role, locked, active, scopes])).rows[0];
   if (!active) await q(`DELETE FROM "session" WHERE sess->'user'->>'id' = $1`, [String(id)]);
   const scopeChange = JSON.stringify(before.scopes || {}) !== JSON.stringify(scopes) ? `, périmètres : ${scopesText(before.scopes)} → ${scopesText(scopes)}` : "";
   await audit(req, "droits", "app_user", id, { text: `rôle ${before.role}→${role}, figé ${locked}, actif ${active}${scopeChange}`, before: { role: before.role, role_locked: before.role_locked, active: before.active, scopes: before.scopes } }, u.display_name || u.username);
@@ -117,7 +118,7 @@ adminRouter.post("/invites", wrap(async (req, res) => {
           out.refused.push(email);
           continue;
         }
-        await q("UPDATE app_user SET role=$2, role_locked=true, scopes=$3 WHERE id=$1", [u.id, role, scopes]);
+        await q("UPDATE app_user SET role=$2, role_locked=true, scopes=$3, access_request=NULL WHERE id=$1", [u.id, role, scopes]);
         await audit(req, "droits", "app_user", u.id, { text: `Accès fixé par adresse e-mail : ${detail}`, before: { role: u.role, scopes: u.scopes } }, u.display_name || u.username);
         out.applied.push(email);
       }

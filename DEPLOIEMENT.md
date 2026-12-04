@@ -398,14 +398,16 @@ docker compose exec backend node src/cli.js desactiver-tests      # après les t
 | Contributeur (DSI) | Modifier tout le référentiel, valider les déclarations, relire les modifications des déclarants, lancer la veille du marché |
 | Contributeur métier | Processus, acteurs, données et leurs liens ; dessiner |
 | Déclarant | Tableau de bord et référentiel des solutions, toujours. Il ajoute et modifie des fiches : chaque modification s'applique, passe au journal et est relue par la DSI. Plus les **périmètres** que l'administrateur lui ouvre (voir ci-dessous). Jamais les coûts ni les contrats. |
-| Lecteur | Consulter |
+| Invité | **Rien.** C'est le rôle de toute personne qui se connecte sans accès préparé : elle voit seulement une page d'attente, où elle peut préciser son besoin. Les administrateurs sont prévenus (tableau de bord et Paramètres) et lui donnent un rôle. |
+
+Pages par rôle : Journal d'audit et Paramètres pour les administrateurs ; Découverte, Capacité, Parc & PRA et Arrivées pour la DSI (et les déclarants qui en ont le périmètre) ; Coûts, Conformité, Risques et Fournisseurs pour la DSI et les contributeurs métier. Le serveur applique les mêmes règles : un invité ne reçoit aucune donnée, un contributeur métier ne reçoit ni le parc, ni les arrivées, ni la découverte.
 
 **Préparer l'accès avant la première connexion.** Dans *Paramètres → Utilisateurs & droits → Préparer un accès*, saisissez une ou plusieurs adresses e-mail Microsoft, le rôle et, pour un déclarant, ses périmètres.
 - **À sa première connexion** (Microsoft ou AD), la personne reçoit ce rôle et ces périmètres, figés. L'adresse est reconnue par son e-mail ou par son identifiant de connexion.
 - **Si elle s'est déjà connectée,** son compte est mis à jour tout de suite.
 - **Le bouton « Prévenir »** ouvre la messagerie avec un texte prêt à envoyer.
 - **Droits :** seul un super administrateur prépare un accès administrateur. Chaque préparation, retrait et application passe au journal.
-- **Sans préparation,** la personne entre comme déclarant (`DEFAULT_ROLE=declarant`) et l'administrateur ajuste son rôle ensuite.
+- **Sans préparation,** la personne entre comme **invité, sans aucun accès** : elle voit une page d'attente et l'administrateur est prévenu. Il lui donne un rôle dans la liste ; ce rôle est figé.
 
 **Périmètres des déclarants.** Ils se règlent dans *Paramètres → Utilisateurs & droits*, colonne « Périmètres », en cliquant sur « modifier ». Pour chaque périmètre, on choisit « Aucun accès », « Consulter » ou « Ajouter et modifier ».
 
@@ -458,7 +460,7 @@ Trois réglages sont à ajouter dans `.env`. Après les avoir ajoutés, lancez `
 ```bash
 cd /opt/dynsi
 nano .env
-#   DEFAULT_ROLE=declarant                 # toute personne connectée sans groupe devient déclarant
+#   NEW_USER_ROLE=guest                    # toute personne connectée sans accès préparé est invitée (aucun accès)
 #   PUBLIC_URL=https://dynmapsi.dyneff.fr  # quand le nom DNS existera (sinon garder l'adresse actuelle)
 #   PROBE_TOKEN=<openssl rand -hex 32>     # seulement si vous installez les sondes (scripts/sonde/README.md)
 ./scripts/update.sh
@@ -518,7 +520,7 @@ Les évolutions de la base s'appliquent toutes seules au démarrage.
 | On revient sans cesse à l'écran de connexion | `PUBLIC_URL` en `https://` mais accès en `http://`, ou `TRUST_PROXY` faux | Accéder par l'adresse https ; `TRUST_PROXY=2` derrière Caddy, `1` sans Caddy |
 | Entra : `AADSTS50011` (redirect URI mismatch) | L'URI de redirection de l'inscription ne correspond pas | Mettre exactement `PUBLIC_URL/auth/entra/callback` |
 | Entra : `AADSTS7000215` (secret invalide) | Secret copié par son ID, ou expiré | Copier la **Valeur** d'un nouveau secret dans `ENTRA_CLIENT_SECRET` |
-| Entra : « accès refusé » après connexion | Aucun rôle d'application affecté | Affecter un rôle `DynMapSI.*` dans *Applications d'entreprise* (ou `DEFAULT_ROLE=reader`) |
+| Une personne voit « Votre accès est en attente » | Elle s'est connectée sans accès préparé : elle est invitée | Paramètres → Utilisateurs & droits : lui donner un rôle (elle est en tête de liste) |
 | AD : « Annuaire AD injoignable » | Nom DNS, port 636 ou certificat | `docker compose exec backend getent hosts dc01.dyneff.local` ; test `openssl s_client` de l'étape 5A ; `certs/ca-interne.pem` présent |
 | AD : identifiants refusés alors qu'ils sont bons | Compte de service ou `LDAP_BASE_DN` incorrects | Vérifier `LDAP_BIND_DN` / `LDAP_BIND_PASSWORD` ; voir `docker compose logs backend` |
 | AD : connexion OK mais « aucun droit » | L'utilisateur n'est dans aucun groupe `GG_DynMapSI_*` | L'ajouter au groupe (DN exact dans `.env`) |

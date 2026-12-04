@@ -80,6 +80,5 @@ export function mapRole(claims, roles) {
   if (has(roles.editor)) return "editor";
   if (has(roles.business)) return "business";
   if (has(roles.declarant || [])) return "declarant";
-  if (has(roles.reader)) return "reader";
   return null;
 }

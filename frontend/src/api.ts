@@ -28,6 +28,7 @@ async function call(method: string, url: string, body?: unknown) {
   }
   const data = res.headers.get("content-type")?.includes("json") ? await res.json() : null;
   if (res.status === 403 && data?.code === "PASSWORD_CHANGE") window.dispatchEvent(new CustomEvent("dynsi:password"));
+  if (res.status === 403 && data?.code === "PENDING_ACCESS") window.dispatchEvent(new CustomEvent("dynsi:pending"));
   if (!res.ok) throw new ApiError(res.status, data?.error || `Erreur ${res.status}`, data?.code, data);
   return data;
 }
@@ -45,11 +46,11 @@ export interface Me {
   username: string;
   display_name: string;
   email?: string;
-  role: "superadmin" | "admin" | "editor" | "business" | "declarant" | "reader";
+  role: "superadmin" | "admin" | "editor" | "business" | "declarant" | "guest";
   /** Déclarant : périmètres effectifs (solutions + ceux ouverts par l'administrateur ou les groupes) */
   scopes?: Record<string, "read" | "write">;
   auth_source: "entra" | "ad" | "dev" | "local";
   must_change?: boolean;
 }
 
-export const ROLE_LABEL: Record<Me["role"], string> = { superadmin: "Super administrateur", admin: "Administrateur", editor: "Contributeur (DSI)", business: "Contributeur métier", declarant: "Déclarant", reader: "Lecteur" };
+export const ROLE_LABEL: Record<Me["role"], string> = { superadmin: "Super administrateur", admin: "Administrateur", editor: "Contributeur (DSI)", business: "Contributeur métier", declarant: "Déclarant", guest: "Invité (aucun accès)" };

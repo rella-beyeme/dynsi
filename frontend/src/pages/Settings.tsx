@@ -69,6 +69,12 @@ export default function Settings() {
           <p className="muted">Modèle de données, utilisateurs et sauvegarde.</p>
         </div>
       </div>
+      {/* Utilisateurs et droits en pleine largeur, en premier : c'est là qu'on donne les accès */}
+      {!DEMO && isAdmin && (
+        <div className="mb">
+          <UsersAdmin />
+        </div>
+      )}
       <div className="mb">
         <CatalogEditor isAdmin={isAdmin} />
       </div>
@@ -132,14 +138,13 @@ export default function Settings() {
           {DEMO ? (
             <>
           <Card title="Utilisateur courant (démonstration)">
-            <p className="muted small">Changez de profil pour tester les droits : administrateur, contributeur (DSI), contributeur métier (couche métier), déclarant (déclare ses solutions, validées ensuite par la DSI), lecteur. En production, l'identité vient d'Entra ID ou de l'AD.</p>
+            <p className="muted small">Changez de profil pour tester les droits : administrateur, contributeur (DSI), contributeur métier (couche métier), déclarant (déclare ses solutions, validées ensuite par la DSI). En production, l'identité vient d'Entra ID ou de l'AD.</p>
             <select value={db.currentUser} onChange={(e) => setUser(e.target.value)}>
               {[
                 ["Rémi (Méthodes & Process)", "Administrateur"],
                 ["Raphaël (Infrastructure)", "Contributeur (DSI)"],
                 ["Contributeur Qualité", "Contributeur métier"],
                 ["Référent GazElec (déclarant)", "Déclarant"],
-                ["Lecteur", "Lecteur"],
               ].map(([u, r]) => (
                 <option key={u} value={u}>
                   {u} — {r}
@@ -220,10 +225,7 @@ export default function Settings() {
             </>
           ) : (
             isAdmin && (
-              <>
-                <UsersAdmin />
-                <ImportExport />
-              </>
+              <ImportExport />
             )
           )}
           <Card title="Intégration cible">
@@ -358,7 +360,12 @@ function UsersAdmin() {
     }
   };
   const nq = filter.trim().toLowerCase();
-  const shown = rows.filter((u) => !nq || `${u.display_name} ${u.username}`.toLowerCase().includes(nq));
+  // Les invités (connectés sans accès) en tête : c'est à eux qu'il faut donner un rôle
+  const shown = rows
+    .filter((u) => !nq || `${u.display_name} ${u.username}`.toLowerCase().includes(nq))
+    .sort((a, b) => Number(b.role === "guest" && b.active) - Number(a.role === "guest" && a.active));
+  const guests = rows.filter((u) => u.role === "guest" && u.active);
+  const NEED_FR: Record<string, string> = { declarer: "déclarer les outils de sa direction", consulter: "consulter la cartographie", infra: "équipe infrastructure", dev: "équipe développement", support: "support, arrivées", autre: "autre besoin" };
   const SOURCE: Record<string, string> = { local: "Compte DynMapSI", entra: "Microsoft Entra ID", ad: "Active Directory", dev: "Démo" };
   return (
     <Card
@@ -376,7 +383,7 @@ function UsersAdmin() {
     >
       <p className="muted small">
         <b>Préparer un accès</b> : par adresse e-mail, avant que la personne se connecte. À sa première connexion Microsoft, elle reçoit ce rôle et ces accès.
-        <b> Sans préparation</b>, toute personne de Dyneff qui se connecte devient déclarant ; vous ajustez ensuite son rôle ici, et il reste figé.
+        <b> Sans préparation</b>, une personne qui se connecte est <b>invitée</b> : elle n'a accès à rien et apparaît en tête de liste ; donnez-lui un rôle ici, il reste figé.
         <b> Comptes locaux</b> : e-mail et mot de passe DynMapSI, pour les prestataires ou en secours. Désactiver un compte coupe immédiatement sa session.
         {!isSuper && " Seul un super administrateur gère les comptes administrateurs."}
       </p>
@@ -441,7 +448,16 @@ function UsersAdmin() {
         </div>
       )}
 
-      <PreparedAccess roles={roles} ScopeEditor={ScopeEditor} onApplied={load} openSignal={prepSignal} />
+      <PreparedAccess roles={roles.filter(([k]) => k !== "guest")} ScopeEditor={ScopeEditor} onApplied={load} openSignal={prepSignal} />
+
+      {guests.length > 0 && (
+        <div className="callout warn mt-s">
+          <Icon name="UserRoundPlus" />
+          <div>
+            <b>{guests.length} personne(s) connectée(s) attendent un accès.</b> Elles n'ont accès à rien tant que vous ne leur donnez pas de rôle : choisissez-le dans la colonne « Rôle » (en tête de liste). Pour un déclarant, réglez ensuite ses périmètres.
+          </div>
+        </div>
+      )}
 
       <input className="mt-s" placeholder="Rechercher un utilisateur…" value={filter} onChange={(e) => setFilter(e.target.value)} style={{ width: 260 }} />
       <table className="tbl compact mt-s">
@@ -468,6 +484,12 @@ function UsersAdmin() {
                   <b>{u.display_name || u.username}</b> {u.is_test && <Badge color="#7c3aed">test</Badge>} {u.locked && <Badge color="#EF3125">verrouillé</Badge>}{" "}
                   {u.must_change_password && <Badge color="#b45309">mot de passe provisoire</Badge>}
                   <div className="muted small">{u.username}</div>
+                  {u.role === "guest" && u.active && (
+                    <div className="access-req">
+                      En attente d'accès
+                      {u.access_request ? ` · demande : ${NEED_FR[u.access_request.need] || u.access_request.need}${u.access_request.direction ? `, ${u.access_request.direction}` : ""}${u.access_request.note ? ` — « ${u.access_request.note} »` : ""}` : " · pas encore de demande précisée"}
+                    </div>
+                  )}
                 </td>
                 <td className="small">{SOURCE[u.auth_source] || u.auth_source}</td>
                 <td>
