@@ -354,7 +354,7 @@ sudo journalctl -u caddy --since "5 min ago" | tail -20     # pas d'erreur de ce
 ## 8. Premier accès et sauvegardes
 
 1. Ouvrez **https://dynmapsi.dyneff.fr** et connectez-vous. **La première personne connectée devient administratrice** si aucun administrateur n'existe encore.
-2. Vérifiez **Paramètres → Utilisateurs & droits** et **Journal d'audit** : votre connexion y figure.
+2. Vérifiez **Paramètres → Utilisateurs** et **Journal d'audit** : votre connexion y figure.
 3. Le **Tableau de bord** affiche les 21 fiches « à confirmer » du référentiel de départ.
 4. **Reprendre l'atelier** fait dans la démonstration : *Paramètres → Reprendre un export de la démonstration*, avec le fichier ou le texte exporté depuis la démo.
 5. **Sauvegarde quotidienne à 2 h 30**, avec 14 jours conservés :
@@ -388,7 +388,7 @@ docker compose exec backend node src/cli.js desactiver-tests      # après les t
 ```
 
 **Mot de passe perdu** :
-- les comptes se réinitialisent dans *Paramètres → Utilisateurs & droits → Nouveau mot de passe* ;
+- les comptes se réinitialisent dans *Paramètres → Utilisateurs → Modifier → Nouveau mot de passe provisoire* ;
 - si plus personne ne peut se connecter : `docker compose exec backend node src/cli.js reinitialiser prenom.nom@dyneff.fr`.
 
 | Rôle | Peut |
@@ -402,45 +402,56 @@ docker compose exec backend node src/cli.js desactiver-tests      # après les t
 
 Pages par rôle : Journal d'audit et Paramètres pour les administrateurs ; Découverte, Capacité, Parc & PRA et Arrivées pour la DSI (et les déclarants qui en ont le périmètre) ; Coûts, Conformité, Risques et Fournisseurs pour la DSI et les contributeurs métier. Le serveur applique les mêmes règles : un invité ne reçoit aucune donnée, un contributeur métier ne reçoit ni le parc, ni les arrivées, ni la découverte.
 
-**Préparer l'accès avant la première connexion.** Dans *Paramètres → Utilisateurs & droits → Préparer un accès*, saisissez une ou plusieurs adresses e-mail Microsoft, le rôle et, pour un déclarant, ses périmètres.
+**Préparer l'accès avant la première connexion.** Dans *Paramètres → Accès préparés → Préparer des accès*, saisissez une ou plusieurs adresses e-mail Microsoft, le rôle, le rattachement et, pour un déclarant, ses pages et droits.
 - **À sa première connexion** (Microsoft ou AD), la personne reçoit ce rôle et ces périmètres, figés. L'adresse est reconnue par son e-mail ou par son identifiant de connexion.
 - **Si elle s'est déjà connectée,** son compte est mis à jour tout de suite.
 - **Le bouton « Prévenir »** ouvre la messagerie avec un texte prêt à envoyer.
 - **Droits :** seul un super administrateur prépare un accès administrateur. Chaque préparation, retrait et application passe au journal.
 - **Sans préparation,** la personne entre comme **invité, sans aucun accès** : elle voit une page d'attente et l'administrateur est prévenu. Il lui donne un rôle dans la liste ; ce rôle est figé.
 
-**Périmètres des déclarants.** Ils se règlent dans *Paramètres → Utilisateurs & droits*, colonne « Périmètres », en cliquant sur « modifier ». Pour chaque périmètre, on choisit « Aucun accès », « Consulter » ou « Ajouter et modifier ».
+**Droits des déclarants, page par page.** Ils se règlent dans *Paramètres → Utilisateurs*, bouton « Modifier » : rattachement (direction ou département), rôle, puis « Pages et droits », rangés comme le menu de l'application. Chaque page se règle sur « Aucun », « Consulter » ou « Modifier » ; les vues calculées (Qui utilise quoi ?, Cartographie, Coûts & dépendances, Conformité NIS 2, Risques) seulement sur « Aucun » ou « Consulter ». L'encart « Il verra » montre le menu de la personne.
 
-| Périmètre | Consulter | Ajouter et modifier |
-|---|---|---|
-| Solutions (toujours) | Référentiel des solutions | Fiches et liens, relus par la DSI |
-| Cartographie | Cartographie, « Qui utilise quoi ? », Studio en lecture | Dessiner dans le Studio |
-| Flux et interfaces | Flux et données | Flux, données, liens |
-| Infrastructure | Capacité des serveurs, serveurs et VM | Serveurs, VM, capacité, garanties, sites |
-| Parc & PRA | Parc matériel, besoins PRA | Matériel, besoins PRA des sites |
-| Arrivées | Arrivées, profils de poste | Profils, arrivées, remise de matériel |
+| Rubrique | Pages |
+|---|---|
+| Cartographier | Référentiel SI (toujours au moins en consultation), Bases de données, Qui utilise quoi ?, Cartographie et carte d'une direction, Studio de schémas |
+| Piloter | Coûts & dépendances (coûts de sa direction seulement), Conformité NIS 2, Risques, Fournisseurs |
+| Infrastructure | Capacité des serveurs, Parc & PRA, Arrivées |
+| Administrer | Journal d'audit et Paramètres : administrateurs seulement |
 
-Quatre modèles cochent les bonnes cases d'un clic :
+Les modèles cochent les bonnes pages d'un clic :
 
 | Modèle | Ce qu'il ouvre |
 |---|---|
-| Référent métier | Solutions |
-| Équipe infra | Cartographie en lecture ; Infrastructure, Parc & PRA en modification |
-| Équipe développement | Cartographie et Studio, Flux et interfaces en modification ; Infrastructure en lecture |
+| Référent métier | Référentiel SI |
+| Équipe infra | Qui utilise quoi ?, Cartographie et Studio en lecture ; Capacité des serveurs, Parc & PRA en modification |
+| Équipe développement | Qui utilise quoi ?, Cartographie en lecture ; Studio et Bases de données en modification ; Capacité en lecture |
 | Support / arrivées | Arrivées en modification ; Parc & PRA en lecture |
+| Manager | Qui utilise quoi ?, Cartographie, Studio, Conformité NIS 2 et Risques en lecture |
+
+Les anciens périmètres sont repris sans perte : « Pilotage » devient Conformité + Risques, « Cartographie » ouvre aussi Qui utilise quoi ? et le Studio, « Flux et interfaces » devient Bases de données.
 
 Le serveur applique ces droits. Il n'envoie au déclarant que les données de ses périmètres, et refuse toute modification hors périmètre.
 
 Avec Microsoft ou l'AD, le modèle peut venir de l'annuaire :
 
-- rôle d'application `DynMapSI.Infra`, `DynMapSI.Dev` ou `DynMapSI.Support` ;
-- ou groupe AD `LDAP_GROUP_INFRA`, `LDAP_GROUP_DEV` ou `LDAP_GROUP_SUPPORT`.
+- rôle d'application `DynMapSI.Infra`, `DynMapSI.Dev`, `DynMapSI.Support` ou `DynMapSI.Manager` ;
+- ou groupe AD `LDAP_GROUP_INFRA`, `LDAP_GROUP_DEV`, `LDAP_GROUP_SUPPORT` ou `LDAP_GROUP_MANAGER`.
 
 Les périmètres cochés à la main s'y ajoutent et ne sont pas effacés à la connexion suivante.
 
 L'ancien rôle « Équipe infrastructure » est converti automatiquement en déclarant avec le modèle « Équipe infra » (migration `005_perimetres.sql`).
 
 Chaque création de compte, réinitialisation, changement de mot de passe, erreur et verrouillage est inscrit au journal d'audit.
+
+## Mise à jour du 8 décembre 2026 (retours des cellules et de Gaz-Élec)
+
+Rien à faire à la main : `./scripts/update.sh` applique la migration `010_collecte.sql` puis, une seule fois au démarrage, la liste des directions et départements.
+
+- **Directions et départements :** 17 directions et 45 départements, d'après l'organigramme de novembre 2026 (liste validée le 8 décembre). Les équipes « Direction X » sont fusionnées dans leur direction, les agences de détail regroupées, les filiales deviennent des sociétés utilisatrices ; toutes les fiches, liens et rattachements suivent. Le journal d'audit l'indique (« Directions et départements »).
+- **Processus et flux :** masqués pour tout le monde, données gardées en base. « Données » devient « Bases de données ».
+- **Rattachement des utilisateurs :** à régler dans *Paramètres → Utilisateurs* pour chaque déclarant. Il sert à pré-remplir sa direction, à lui montrer le coût des outils de sa direction et l'avancement de la collecte.
+- **Collecte :** l'échéance et la revue « toujours utilisé ? » se règlent dans *Paramètres → Collecte*.
+- **Après la mise à jour :** repasser Sébastien en Déclarant avec le modèle Manager, et vérifier le rattachement des déclarants.
 
 ## Passage à DynMapSI (mise à jour du 2 décembre 2026)
 
@@ -520,7 +531,7 @@ Les évolutions de la base s'appliquent toutes seules au démarrage.
 | On revient sans cesse à l'écran de connexion | `PUBLIC_URL` en `https://` mais accès en `http://`, ou `TRUST_PROXY` faux | Accéder par l'adresse https ; `TRUST_PROXY=2` derrière Caddy, `1` sans Caddy |
 | Entra : `AADSTS50011` (redirect URI mismatch) | L'URI de redirection de l'inscription ne correspond pas | Mettre exactement `PUBLIC_URL/auth/entra/callback` |
 | Entra : `AADSTS7000215` (secret invalide) | Secret copié par son ID, ou expiré | Copier la **Valeur** d'un nouveau secret dans `ENTRA_CLIENT_SECRET` |
-| Une personne voit « Votre accès est en attente » | Elle s'est connectée sans accès préparé : elle est invitée | Paramètres → Utilisateurs & droits : lui donner un rôle (elle est en tête de liste) |
+| Une personne voit « Votre accès est en attente » | Elle s'est connectée sans accès préparé : elle est invitée | Paramètres → Demandes d'accès : accepter l'accès proposé |
 | AD : « Annuaire AD injoignable » | Nom DNS, port 636 ou certificat | `docker compose exec backend getent hosts dc01.dyneff.local` ; test `openssl s_client` de l'étape 5A ; `certs/ca-interne.pem` présent |
 | AD : identifiants refusés alors qu'ils sont bons | Compte de service ou `LDAP_BASE_DN` incorrects | Vérifier `LDAP_BIND_DN` / `LDAP_BIND_PASSWORD` ; voir `docker compose logs backend` |
 | AD : connexion OK mais « aucun droit » | L'utilisateur n'est dans aucun groupe `GG_DynMapSI_*` | L'ajouter au groupe (DN exact dans `.env`) |

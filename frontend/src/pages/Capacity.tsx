@@ -1,5 +1,7 @@
 import React, { useMemo, useState } from "react";
-import { useStore } from "../model/store";
+import { byType, useStore } from "../model/store";
+import { orgUnits } from "../model/usage";
+import { solutionInUnit } from "../model/solution";
 import { appsOn, hostLoads, orphanVms, pct, type HostLoad } from "../model/infra";
 import { Badge, Bar, Btn, Card, Empty, EntityLink, Icon, Stat, fmtDate, openEntity } from "../ui/kit";
 
@@ -31,7 +33,20 @@ function Gauge({ label, used, total, fmt = (n: number) => n.toLocaleString("fr-F
 export default function Capacity() {
   const db = useStore((s) => s.db);
   const canWrite = useStore((s) => s.canWrite);
-  const loads = useMemo(() => hostLoads(db), [db]);
+  const allLoads = useMemo(() => hostLoads(db), [db]);
+  // Filtre par direction ou département (point 2) : les serveurs qui hébergent ses solutions
+  const units = useMemo(() => orgUnits(db), [db]);
+  const [unit, setUnit] = useState("");
+  const mine = useMemo(() => {
+    if (!unit) return null;
+    const ids = new Set<string>();
+    for (const a of byType(db, "application").filter((x) => solutionInUnit(db, x, unit))) {
+      for (const h of a.f.hostedOn || []) ids.add(h);
+      for (const r of db.relations) if (r.kind === "hosted_on" && r.from === a.id) ids.add(r.to);
+    }
+    return ids;
+  }, [db, unit]);
+  const loads = mine ? allLoads.filter((l) => mine.has(l.host.id) || l.vms.some((v) => mine.has(v.id))) : allLoads;
   const orphans = useMemo(() => orphanVms(db), [db]);
   const [sim, setSim] = useState({ vcpu: 4, ram: 16, disk: 100 });
   const [open, setOpen] = useState<string>();
@@ -47,6 +62,15 @@ export default function Capacity() {
         <div>
           <h1>Capacité des serveurs</h1>
           <p className="muted">Pour chaque serveur physique ou cluster : sa capacité, ce qui est alloué aux machines virtuelles, et ce qui reste avant de demander une nouvelle VM.</p>
+          <select value={unit} onChange={(e) => setUnit(e.target.value)} title="Serveurs qui hébergent les solutions de cette direction ou de ce département" style={{ marginTop: 8 }}>
+            <option value="">Toutes les directions</option>
+            {units.map((u) => (
+              <option key={u.id} value={u.id}>
+                {u.depth ? "\u00a0\u00a0\u00a0\u00a0" : ""}
+                {u.name}
+              </option>
+            ))}
+          </select>
         </div>
         {canWrite("infra") && (
           <div className="row gap-s">

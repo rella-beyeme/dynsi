@@ -173,11 +173,25 @@ export function EntityPicker({ value, onChange, types, multiple, placeholder = "
   const sel: string[] = multiple ? value || [] : value ? [value] : [];
   const opts = useMemo(() => {
     const nq = q.toLowerCase();
-    return Object.values(db.entities)
-      .filter((e) => (!types || types.includes(e.type)) && (!kinds || kinds.includes(e.f.kind)) && !(exclude || []).includes(e.id) && (!nq || e.name.toLowerCase().includes(nq) || (e.code || "").toLowerCase().includes(nq)))
-      .sort((a, b) => a.name.localeCompare(b.name, "fr"))
-      .slice(0, 60);
-  }, [db.entities, q, types, exclude, kinds]);
+    const list = Object.values(db.entities).filter(
+      (e) => !(e.type === "actor" && e.f.archived && !sel.includes(e.id)) && (!types || types.includes(e.type)) && (!kinds || kinds.includes(e.f.kind)) && !(exclude || []).includes(e.id) && (!nq || e.name.toLowerCase().includes(nq) || String(e.f.otherNames || "").toLowerCase().includes(nq) || (e.code || "").toLowerCase().includes(nq) || (e.f.parent && db.entities[e.f.parent]?.name.toLowerCase().includes(nq)))
+    );
+    // Organigramme (point 41) : chaque direction suivie de ses départements
+    if (kinds?.includes("Direction")) {
+      const dirs = list.filter((e) => e.f.kind === "Direction").sort((a, b) => a.name.localeCompare(b.name, "fr"));
+      const out: Entity[] = [];
+      const placed = new Set<string>();
+      const parentsWithHits = new Set(list.filter((e) => e.f.parent).map((e) => e.f.parent));
+      for (const d of [...dirs, ...[...parentsWithHits].map((p) => db.entities[p]).filter((p) => p && !dirs.includes(p) && p.f.kind === "Direction")]) {
+        if (placed.has(d.id)) continue;
+        out.push(d);
+        placed.add(d.id);
+        for (const k of list.filter((e) => e.f.parent === d.id).sort((a, b) => a.name.localeCompare(b.name, "fr"))) (out.push(k), placed.add(k.id));
+      }
+      return [...out, ...list.filter((e) => !placed.has(e.id))].slice(0, 120);
+    }
+    return list.sort((a, b) => a.name.localeCompare(b.name, "fr")).slice(0, 60);
+  }, [db.entities, q, types, exclude, kinds, value]);
   const pick = (id: string) => {
     if (multiple) onChange(sel.includes(id) ? sel.filter((x) => x !== id) : [...sel, id]);
     else (onChange(id), setOpen(false));
@@ -203,10 +217,10 @@ export function EntityPicker({ value, onChange, types, multiple, placeholder = "
         <div className="picker-menu">
           {opts.length === 0 && <div className="muted pad-s">Aucun résultat</div>}
           {opts.map((e) => (
-            <button key={e.id} className={sel.includes(e.id) ? "on" : ""} onClick={() => pick(e.id)}>
+            <button key={e.id} className={sel.includes(e.id) ? "on" : ""} onClick={() => pick(e.id)} style={e.type === "actor" && e.f.parent && kinds?.includes("Direction") ? { paddingLeft: 28 } : undefined}>
               <span className="dot" style={{ background: TYPES[e.type].color }} />
-              <span className="grow">{e.name}</span>
-              <span className="muted small">{TYPES[e.type].label}</span>
+              <span className="grow">{e.type === "actor" && e.f.kind === "Direction" && kinds?.includes("Direction") ? <b>{e.name}</b> : e.name}</span>
+              <span className="muted small">{e.type === "actor" && e.f.kind ? e.f.kind : TYPES[e.type].label}</span>
             </button>
           ))}
         </div>
@@ -268,6 +282,8 @@ export function FieldInput({ def, value, onChange }: { def: FieldDef; value: any
       return <AlternativesInput value={value || []} onChange={onChange} />;
     case "handlers":
       return <HandlersInput value={value} onChange={onChange} />;
+    case "applist":
+      return <AppListInput value={value} onChange={onChange} />;
     default:
       return <input type={def.type === "url" ? "url" : "text"} value={value ?? ""} onChange={(e) => onChange(e.target.value || undefined)} />;
   }
@@ -296,6 +312,20 @@ export function fmtValue(def: FieldDef, v: any, db: any): React.ReactNode {
   if (def.type === "date") return new Date(v).toLocaleDateString("fr-FR");
   if (def.type === "money") return Number(v).toLocaleString("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
   if (def.type === "alternatives") return <AlternativesView value={v} />;
+  if (def.type === "applist")
+    return (
+      <table className="tbl compact handlers-view">
+        <tbody>
+          {(v as any[]).map((a, i) => (
+            <tr key={i}>
+              <td>{a.name}</td>
+              <td>{a.critical ? <Badge color="#EF3125">Critique</Badge> : <span className="muted small">non critique</span>}</td>
+              <td className="muted small">{a.users || ""}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    );
   if (def.type === "handlers")
     return (
       <table className="tbl compact handlers-view">
@@ -433,6 +463,53 @@ export function Hint({ text }: { text?: string }) {
 
 /** Profil de poste : « tâche → personne qui s'en occupe → e-mail » */
 export const STANDARD_TASKS = ["Préparer le matériel", "Fournir le téléphone", "Ouvrir les comptes et accès"];
+/** Applications portées par une plateforme (ex. WinDev) : liste légère, une ligne par application */
+function AppListInput({ value, onChange }: { value?: { name: string; critical?: boolean; users?: string }[]; onChange: (v: any) => void }) {
+  const rows = value && value.length ? value : [{ name: "" }];
+  const upd = (i: number, k: string, v: any) => onChange(rows.map((r, j) => (j === i ? { ...r, [k]: v } : r)).filter((r, j) => r.name || j === i));
+  return (
+    <div className="handlers">
+      <table className="tbl compact">
+        <thead>
+          <tr>
+            <th>Application</th>
+            <th>Critique</th>
+            <th>Utilisateurs</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={i}>
+              <td>
+                <input value={r.name} placeholder="ex. DynPark" onChange={(e) => upd(i, "name", e.target.value)} />
+              </td>
+              <td>
+                <label className="switch">
+                  <input type="checkbox" checked={!!r.critical} onChange={(e) => upd(i, "critical", e.target.checked)} />
+                  <span />
+                  {r.critical ? "Oui" : "Non"}
+                </label>
+              </td>
+              <td>
+                <input value={r.users || ""} placeholder="ex. Agences, Logistique" onChange={(e) => upd(i, "users", e.target.value)} />
+              </td>
+              <td>
+                <button type="button" className="icon-btn sm" title="Retirer la ligne" onClick={() => onChange(rows.filter((_, j) => j !== i))}>
+                  <Icon name="X" size={14} />
+                </button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <Btn small kind="ghost" icon="Plus" type="button" onClick={() => onChange([...rows.filter((r) => r.name), { name: "" }])}>
+        Ajouter une application
+      </Btn>
+    </div>
+  );
+}
+
 function HandlersInput({ value, onChange }: { value?: { task: string; person?: string; email?: string }[]; onChange: (v: any) => void }) {
   const rows: { task: string; person?: string; email?: string }[] = value && value.length ? value : STANDARD_TASKS.map((task) => ({ task }));
   const upd = (i: number, k: string, v: string) => onChange(rows.map((r, j) => (j === i ? { ...r, [k]: v } : r)));

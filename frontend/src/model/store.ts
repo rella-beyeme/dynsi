@@ -103,6 +103,8 @@ interface Store {
   /** Saisie en masse (parc) : une seule mise à jour de l'écran, envois dans l'ordre */
   createMany(inputs: (Partial<Entity> & { type: EntityType; name: string })[], label: string): Entity[];
   /** Administrateurs : catalogue des types de matériel */
+  /** Échéance de la collecte (point 12) et début de la revue périodique des outils (point 34) */
+  setCollect(v: { deadline?: string; reviewSince?: string }): void;
   setCatalog(c: DeviceCatalog): void;
 }
 
@@ -158,7 +160,7 @@ export const useStore = create<Store>((set, get) => {
       if (role === "declarant") {
         const sc = get().scopes();
         if (!type) return true;
-        if (type === "diagram") return has(sc, "cartographie", "write");
+        if (type === "diagram") return has(sc, "studio", "write");
         return writable(sc).has(type as EntityType);
       }
       return false;
@@ -428,6 +430,14 @@ export const useStore = create<Store>((set, get) => {
       });
       for (const e of out) remote(() => api.put(`/api/entities/${encodeURIComponent(e.id)}`, entityBody(e)));
       return out;
+    },
+    setCollect(v) {
+      const value = { deadline: v.deadline || null, reviewSince: v.reviewSince || null };
+      commit((d) => {
+        d.settings = { ...(d.settings || {}), collect: value };
+        audit(d, { action: "modification", target: "Collecte", detail: `Échéance : ${value.deadline || "aucune"} · revue depuis : ${value.reviewSince || "aucune"}` });
+      });
+      remote(() => api.put("/api/settings/collect", { value: { deadline: value.deadline || "", reviewSince: value.reviewSince || "" } }));
     },
     setCatalog(c) {
       commit((d) => {

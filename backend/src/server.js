@@ -1,3 +1,4 @@
+import { applyOrgRef } from "./orgfix.js";
 import express from "express";
 import session from "express-session";
 import pgSession from "connect-pg-simple";
@@ -53,6 +54,8 @@ app.use((err, req, res, next) => {
 await waitForDb();
 await migrate();
 await seed();
+// Directions et départements : liste validée le 8 décembre (doublons fusionnés une fois)
+await applyOrgRef();
 await syncSourceFlags();
 scheduleConnectors();
 app.listen(config.port, () => {

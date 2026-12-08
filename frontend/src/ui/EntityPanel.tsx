@@ -9,7 +9,8 @@ import { helpFor } from "../model/help";
 import { profileHandlers } from "../model/infra";
 import { proposeName } from "../model/catalog";
 import { printLabels } from "./labels";
-import { annualCost, bestExit, completeness, costPerRealUser, euro, isPending, licenseUsage, monthlyCost, needsReview, noticeDeadline, realUsers, riskScore as depScore, solTypes } from "../model/solution";
+import { MoreMenu } from "./MoreMenu";
+import { essentials, annualCost, bestExit, completeness, costPerRealUser, euro, isPending, licenseUsage, monthlyCost, needsReview, noticeDeadline, realUsers, riskScore as depScore, solTypes } from "../model/solution";
 import type { FieldDef } from "../model/types";
 
 const visible = fieldVisible;
@@ -60,6 +61,8 @@ export function EntityPanel({ id, onClose, startEditing, docked }: { id: string;
   const [watchPrompt, setWatchPrompt] = useState<string>();
   const watchMarket = useStore((s) => s.watchMarket);
   const notify = useStore((s) => s.notify);
+  const upsert = useStore((s) => s.upsertEntity);
+  const myUnit = useStore((s) => s.me?.org_unit);
   if (!e)
     return frame(
       <aside className={`panel ${docked ? "" : "center"}`}>
@@ -73,7 +76,6 @@ export function EntityPanel({ id, onClose, startEditing, docked }: { id: string;
     );
   const m = TYPES[e.type];
   const rels = db.relations.filter((r) => r.from === id || r.to === id).length;
-  const flows = Object.values(db.entities).filter((f) => f.type === "flow" && (f.f.source === id || f.f.target === id || f.f.via === id)).length;
   const asm = db.assessments.filter((a) => a.entityId === id).length;
 
   return frame(
@@ -110,54 +112,32 @@ export function EntityPanel({ id, onClose, startEditing, docked }: { id: string;
             {e.type === "application" ? "Tout modifier" : "Modifier"}
           </Btn>
         )}
-        {canMap && !["flow", "risk", "device", "profile", "arrival"].includes(e.type) && (
-          <Btn small icon="Network" onClick={() => go("carto", { mode: "ecosysteme", focus: id })}>
-            Écosystème
-          </Btn>
-        )}
-        {canMap && ["application", "infra", "site", "vendor", "process"].includes(e.type) && (
-          <Btn small icon="Zap" onClick={() => go("carto", { mode: "impact", focus: id })}>
-            Impact
-          </Btn>
-        )}
-        {canMap && ["application", "process", "actor"].includes(e.type) && (
-          <Btn small icon="Layers" onClick={() => go("carto", { mode: "dependances", focus: id })}>
-            Dépend de
-          </Btn>
-        )}
-        {(e.type === "device" || (e.type === "infra" && (e.f.hardwareType || e.f.inventoryNumber || e.f.serial))) && (
-          <Btn small icon="QrCode" title="Étiquette à coller sur le matériel : le QR ouvre cette fiche" onClick={() => printLabels([e], (sid) => (sid ? db.entities[sid]?.name : undefined))}>
-            Étiquette
-          </Btn>
-        )}
-        {e.type === "arrival" && (
-          <Btn small icon="ListChecks" onClick={() => go("arrivees", { id })}>
-            Suivi de l'arrivée
-          </Btn>
-        )}
-        {e.type === "application" && isDsi && !edit && (
+        {/* Point 21 : un clic pour dire « nous aussi », sans ouvrir le formulaire */}
+        {!edit && e.type === "application" && canEdit(e) && myUnit && !(e.f.userServices || []).includes(myUnit) && e.f.ownerService !== myUnit && (
           <Btn
             small
-            icon={watching ? "LoaderCircle" : "Compass"}
-            disabled={watching}
-            title="Chercher les alternatives du marché à partir de la fiche (réservé à la DSI)"
-            onClick={async () => {
-              setWatching(true);
-              const r = await watchMarket(e.id);
-              setWatching(false);
-              if (r.ok) notify("Veille du marché ajoutée à la fiche (section Marché)");
-              else setWatchPrompt(r.prompt || "");
-              if (!r.ok && !r.prompt) notify(r.error || "Veille impossible", "warn");
+            icon="UsersRound"
+            title={`Ajoute ${db.entities[myUnit]?.name} aux utilisateurs de cette solution`}
+            onClick={() => {
+              upsert({ ...e, f: { ...e.f, userServices: [...(e.f.userServices || []), myUnit] } }, { silent: true });
+              notify(`${db.entities[myUnit]?.name} ajouté aux utilisateurs de ${e.name}`);
             }}
           >
-            Veille du marché
+            Nous l'utilisons aussi
           </Btn>
         )}
-        {e.type === "data" && (
-          <Btn small icon="Route" onClick={() => go("carto", { mode: "flux", data: id })}>
-            Où circule-t-elle ?
-          </Btn>
-        )}
+        {e.type === "application" && declarant && !edit && (() => {
+          const es = essentials(e.f, e.name);
+          return es.ok ? (
+            <Badge color="#018752">L'essentiel est renseigné</Badge>
+          ) : (
+            <span className="muted small" title="Identifier la solution, son coût, une solution de rechange">
+              Il manque : {es.missing.join(", ")}
+            </span>
+          );
+        })()}
+        <span className="grow" />
+        {!edit && <MoreMenu e={e} onClose={onClose} onWatch={setWatchPrompt} />}
       </div>
       <Tabs<Tab>
         value={tab}
@@ -165,8 +145,7 @@ export function EntityPanel({ id, onClose, startEditing, docked }: { id: string;
         items={[
           { id: "fiche", label: "Fiche" },
           { id: "liens", label: "Liens", count: rels },
-          ...(e.type === "application" || e.type === "infra" ? [{ id: "flux" as Tab, label: "Flux", count: flows }] : []),
-          ...(declarant || ["device", "profile", "arrival"].includes(e.type) ? [] : [{ id: "conformite" as Tab, label: "Conformité", count: asm }]),
+          ...((declarant && !myScopes.conformite) || ["device", "profile", "arrival"].includes(e.type) ? [] : [{ id: "conformite" as Tab, label: "Conformité", count: asm }]),
           { id: "historique", label: "Historique" },
         ]}
       />
@@ -383,7 +362,7 @@ export function EditForm({ e, onDone, onCreated }: { e: Partial<Entity> & { type
   // Un déclarant ne retire que ses propres déclarations encore en attente
   const canDelete = role !== "declarant" || (e.f?.validation === "À valider" && e.f?.declaredBy === me);
   // Un code court n'a de sens que pour les objets techniques qu'on cite souvent (serveurs, processus, données)
-  const showCode = ["infra", "process", "data"].includes(e.type) || (!!e.code && e.type !== "application");
+  const showCode = e.type === "infra" || (!!e.code && !["application", "data"].includes(e.type));
   // Nom proposé quand il se déduit : « Source → Destination » pour un flux, « Type – site – n° de série » pour un matériel
   const autoName =
     e.type === "flow" && f.source && f.target
@@ -591,7 +570,10 @@ function Links({ e }: { e: Entity }) {
   const add = useStore((s) => s.addRelation);
   const remove = useStore((s) => s.removeRelation);
   const writable = useStore((s) => s.canEdit(e));
-  const kinds = (Object.keys(RELATIONS) as RelationKind[]).filter((k) => RELATIONS[k].from.includes(e.type) || RELATIONS[k].to.includes(e.type));
+  const declarant = useStore((s) => s.role)() === "declarant";
+  // Déclarant : quatre liens en mots simples (point 10)
+  const SIMPLE: RelationKind[] = ["depends_on", "hosted_on", "uses_data", "provided_by"];
+  const kinds = (Object.keys(RELATIONS) as RelationKind[]).filter((k) => (RELATIONS[k].from.includes(e.type) || RELATIONS[k].to.includes(e.type)) && (!declarant || SIMPLE.includes(k)));
   const [kind, setKind] = useState<string>("");
   const [target, setTarget] = useState<string>();
   const [role, setRole] = useState("");
@@ -619,6 +601,12 @@ function Links({ e }: { e: Entity }) {
   const risks = Object.values(db.entities).filter((x) => x.type === "risk" && (x.f.targets || []).includes(e.id));
   return (
     <div className="stack">
+      {writable && declarant && (
+        <p className="muted small">
+          Un lien veut dire « l'un ne marche pas sans l'autre », quelle que soit la technique (API, fichier, saisie à la main…). Ne mettez que ceux que vous connaissez : la DSI
+          complétera.
+        </p>
+      )}
       {writable && <div className="addrel">
         <select value={kind} onChange={(ev) => (setKind(ev.target.value), setTarget(undefined), setDir(ev.target.value.endsWith(":in") ? "in" : "out"))}>
           <option value="">+ Ajouter un lien…</option>
@@ -633,7 +621,7 @@ function Links({ e }: { e: Entity }) {
             <EntityPicker value={target} onChange={setTarget} types={cur.types} exclude={[e.id]} />
             {RELATIONS[cur.k].roles && (
               <select value={role} onChange={(ev) => setRole(ev.target.value)}>
-                <option value="">Rôle…</option>
+                <option value="">{cur.k === "depends_on" ? "Comment ?" : "Rôle…"}</option>
                 {RELATIONS[cur.k].roles!.map((r) => (
                   <option key={r}>{r}</option>
                 ))}
@@ -750,7 +738,8 @@ function Flows({ e }: { e: Entity }) {
 function Compliance({ e }: { e: Entity }) {
   const db = useStore((s) => s.db);
   const set = useStore((s) => s.setAssessment);
-  const writable = useStore((s) => s.canEdit(e));
+  // Les évaluations restent à la DSI : le déclarant « Pilotage » les consulte
+  const writable = useStore((s) => s.canEdit(e) && s.role() !== "declarant");
   const reqs = db.requirements.filter((r) => r.appliesTo.includes(e.type));
   const colors: Record<string, string> = { Conforme: "#018752", Partiel: "#d97706", "Non conforme": "#EF3125", "Non applicable": "#94a3b8", "Non évalué": "#94a3b8" };
   return (
@@ -772,7 +761,7 @@ function Compliance({ e }: { e: Entity }) {
                   <option key={s}>{s}</option>
                 ))}
               </select>
-              <input className="grow" placeholder="Preuve / commentaire (lien GED, rapport…)" defaultValue={a?.evidence || ""} onBlur={(ev) => ev.target.value !== (a?.evidence || "") && set({ requirementId: r.id, entityId: e.id, status: a?.status || "Non évalué", evidence: ev.target.value })} />
+              <input className="grow" readOnly={!writable} placeholder={writable ? "Preuve / commentaire (lien GED, rapport…)" : ""} defaultValue={a?.evidence || ""} onBlur={(ev) => writable && ev.target.value !== (a?.evidence || "") && set({ requirementId: r.id, entityId: e.id, status: a?.status || "Non évalué", evidence: ev.target.value })} />
             </div>
             {a?.assessedAt && (
               <div className="muted small">

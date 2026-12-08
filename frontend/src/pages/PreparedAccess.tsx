@@ -3,6 +3,7 @@ import { useStore } from "../model/store";
 import { ROLE_LABEL, api } from "../api";
 import { mergeScopes, presetOf, scopesText, type Scopes } from "../model/scopes";
 import { Badge, Btn, Icon, fmtDate } from "../ui/kit";
+import { OrgSelect } from "./admin/AccessEditor";
 
 // =====================================================================
 // Accès préparés : l'administrateur fixe à l'avance, par adresse e-mail,
@@ -11,8 +12,8 @@ import { Badge, Btn, Icon, fmtDate } from "../ui/kit";
 // connectée, son compte est mis à jour tout de suite.
 // =====================================================================
 
-type Invite = { id: number; email: string; display_name?: string; role: string; scopes: Scopes; note?: string; created_by?: string; created_at: string; used_at?: string; used_by_name?: string };
-type Form = { id?: number; emails: string; display_name: string; role: string; scopes: Scopes; note: string };
+type Invite = { id: number; email: string; display_name?: string; role: string; scopes: Scopes; note?: string; org_unit?: string; created_by?: string; created_at: string; used_at?: string; used_by_name?: string };
+type Form = { id?: number; emails: string; display_name: string; role: string; scopes: Scopes; note: string; org_unit: string };
 
 const parseEmails = (s: string) => [...new Set(s.split(/[\s,;]+/).map((x) => x.trim().toLowerCase().replace(/^<|>$/g, "")).filter(Boolean))];
 const valid = (e: string) => /^[^\s@]{1,100}@[^\s@]{1,100}\.[^\s@]{2,20}$/.test(e);
@@ -29,6 +30,8 @@ export default function PreparedAccess({
   openSignal: number;
 }) {
   const notify = useStore((s) => s.notify);
+  const db = useStore((s) => s.db);
+  const orgName = (id: string) => db.entities[id]?.name || "";
   const [rows, setRows] = useState<Invite[]>([]);
   const [form, setForm] = useState<Form | null>(null);
   const [armed, setArmed] = useState<number | null>(null);
@@ -38,7 +41,7 @@ export default function PreparedAccess({
     load();
   }, []);
   useEffect(() => {
-    if (openSignal) setForm({ emails: "", display_name: "", role: "declarant", scopes: { solutions: "write" }, note: "" });
+    if (openSignal) setForm({ emails: "", display_name: "", role: "declarant", scopes: { solutions: "write" }, note: "", org_unit: "" });
   }, [openSignal]);
 
   const pending = rows.filter((r) => !r.used_at);
@@ -50,7 +53,7 @@ export default function PreparedAccess({
     if (!form) return;
     if (!list.length) return notify("Indiquez au moins une adresse e-mail", "err");
     try {
-      const r = await api.post("/api/admin/invites", { emails: list, display_name: list.length === 1 ? form.display_name : undefined, role: form.role, scopes: form.scopes, note: form.note });
+      const r = await api.post("/api/admin/invites", { emails: list, display_name: list.length === 1 ? form.display_name : undefined, role: form.role, scopes: form.scopes, note: form.note, org_unit: form.org_unit });
       const parts = [
         r.prepared.length && `${r.prepared.length} accès préparé(s)`,
         r.applied.length && `${r.applied.length} compte(s) déjà connecté(s) mis à jour`,
@@ -76,10 +79,10 @@ export default function PreparedAccess({
       notify(e.message, "err");
     }
   };
-  /** Prévenir les personnes : ouvre la messagerie avec un texte prêt à envoyer */
+  /** Prévenir les personnes (point 24) : texte prêt à envoyer, par la messagerie ou à copier */
+  const body = `Bonjour,\n\nVotre accès à DynMapSI, la cartographie du SI de Dyneff, est prêt.\n\nOuvrez ${location.origin} et cliquez sur « Se connecter avec Microsoft », avec votre compte Dyneff habituel.\n\nPour chaque outil que votre équipe utilise, nous attendons surtout trois choses : qui l'utilise, combien il coûte, et s'il existe une solution de rechange. Remplissez ce que vous savez : « Je ne sais pas » est une réponse acceptée.\n\nBonne journée,\nLa DSI`;
+  const copy = () => navigator.clipboard?.writeText(body).then(() => notify("Message d'invitation copié"), () => notify("Copie impossible", "warn"));
   const mail = (targets: Invite[]) => {
-    const url = location.origin;
-    const body = `Bonjour,\n\nVotre accès à DynMapSI, la cartographie du SI de Dyneff, est prêt.\n\nOuvrez ${url} et cliquez sur « Se connecter avec Microsoft », avec votre compte Dyneff habituel.\n\nBonne journée,\nLa DSI`;
     location.href = `mailto:?bcc=${encodeURIComponent(targets.map((t) => t.email).join(";"))}&subject=${encodeURIComponent("Votre accès à DynMapSI")}&body=${encodeURIComponent(body)}`;
   };
   const roleText = (i: Invite) => (i.role === "declarant" ? `${ROLE_LABEL.declarant} · ${presetOf(i.scopes)?.label || scopesText(mergeScopes({ solutions: "write" }, i.scopes))}` : ROLE_LABEL[i.role] || i.role);
@@ -114,7 +117,11 @@ export default function PreparedAccess({
                 ))}
               </select>
             </label>
-            <label className="span2">
+            <label>
+              <span className="lbl">Rattachement</span>
+              <OrgSelect value={form.org_unit} onChange={(v) => setForm({ ...form, org_unit: v })} />
+            </label>
+            <label>
               <span className="lbl">Note (pour la DSI)</span>
               <input value={form.note} placeholder="ex. Référent Finance, arrive le 5 janvier" onChange={(e) => setForm({ ...form, note: e.target.value })} />
             </label>
@@ -145,6 +152,9 @@ export default function PreparedAccess({
                 Prévenir les {pending.length} personne(s)
               </Btn>
             )}
+            <Btn small kind="ghost" icon="Copy" onClick={copy} title="Pour l'envoyer par Teams ou un autre canal">
+              Copier le message
+            </Btn>
             {used.length > 0 && (
               <Btn small kind="ghost" onClick={() => setShowUsed(!showUsed)}>
                 {showUsed ? "Masquer" : "Voir"} les {used.length} utilisé(s) ces 30 jours
@@ -169,12 +179,15 @@ export default function PreparedAccess({
                       {i.display_name && <div className="muted small">{i.email}</div>}
                       {i.note && <div className="muted small">{i.note}</div>}
                     </td>
-                    <td className="small">{roleText(i)}</td>
+                    <td className="small">
+                      {roleText(i)}
+                      {i.org_unit && <div className="muted">{orgName(i.org_unit)}</div>}
+                    </td>
                     <td className="muted small">
                       {fmtDate(i.created_at)} par {i.created_by}
                     </td>
                     <td className="num" style={{ whiteSpace: "nowrap" }}>
-                      <button className="icon-btn sm" title="Modifier" onClick={() => setForm({ id: i.id, emails: i.email, display_name: i.display_name || "", role: i.role, scopes: i.scopes?.solutions ? i.scopes : { solutions: "write", ...(i.scopes || {}) }, note: i.note || "" })}>
+                      <button className="icon-btn sm" title="Modifier" onClick={() => setForm({ id: i.id, emails: i.email, display_name: i.display_name || "", role: i.role, scopes: i.scopes?.solutions ? i.scopes : { solutions: "write", ...(i.scopes || {}) }, note: i.note || "", org_unit: i.org_unit || "" })}>
                         <Icon name="Pencil" size={13} />
                       </button>
                       <button className="icon-btn sm" title="Prévenir par e-mail" onClick={() => mail([i])}>

@@ -1,3 +1,5 @@
+import REF from "./org-ref.json";
+
 // =====================================================================
 // Référentiels Dyneff repris de DynMap :
 // - organigramme de novembre 2026 (direction > équipe) ;
@@ -101,4 +103,36 @@ export function orgEntities(now: string) {
   for (const [n, reg, country, pct, cons] of COMPANIES)
     out.push({ id: companyId(n), type: "actor", name: n, f: { kind: "Société du groupe", registration: reg || undefined, country, ownership: pct ?? undefined, consolidation: cons }, createdAt: now, updatedAt: now, source: "import" });
   return out;
+}
+
+// ---------------------------------------------------------------------
+// Directions et départements (point 41, liste validée le 8 décembre) :
+// même règle que le serveur (backend/src/orgfix.js), appliquée au jeu de démonstration.
+// ---------------------------------------------------------------------
+export const ORG_REF = REF as { version: number; directions: { id: string; name: string; departments: { id: string; name: string }[] }[]; merge: Record<string, { into: string; company: string | null }> };
+
+export function applyOrgRef(entities: Record<string, any>, relations: { from: string; to: string }[]) {
+  for (const d of ORG_REF.directions) {
+    entities[d.id] = { ...(entities[d.id] || { id: d.id, type: "actor", source: "import" }), name: d.name, f: { ...(entities[d.id]?.f || {}), kind: "Direction", parent: undefined } };
+    for (const p of d.departments) entities[p.id] = { ...(entities[p.id] || { id: p.id, type: "actor", source: "import" }), name: p.name, f: { ...(entities[p.id]?.f || {}), kind: "Département", parent: d.id } };
+  }
+  const map = ORG_REF.merge;
+  for (const e of Object.values(entities)) {
+    if (map[e.id]) continue;
+    const companies = new Set<string>();
+    for (const [k, v] of Object.entries(e.f || {})) {
+      if (typeof v === "string" && map[v]) {
+        if (map[v].company) companies.add(map[v].company!);
+        e.f[k] = map[v].into;
+      } else if (Array.isArray(v) && v.some((x) => typeof x === "string" && map[x])) {
+        e.f[k] = [...new Set(v.map((x: any) => (typeof x === "string" && map[x] ? (map[x].company && companies.add(map[x].company!), map[x].into) : x)))];
+      }
+    }
+    if (e.type === "application" && companies.size) e.f.userEntities = [...new Set([...(e.f.userEntities || []), ...companies])];
+  }
+  for (const r of relations) {
+    if (map[r.from]) r.from = map[r.from].into;
+    if (map[r.to]) r.to = map[r.to].into;
+  }
+  for (const k of Object.keys(map)) delete entities[k];
 }

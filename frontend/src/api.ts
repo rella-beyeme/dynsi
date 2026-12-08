@@ -49,6 +49,8 @@ export interface Me {
   role: "superadmin" | "admin" | "editor" | "business" | "declarant" | "guest";
   /** Déclarant : périmètres effectifs (solutions + ceux ouverts par l'administrateur ou les groupes) */
   scopes?: Record<string, "read" | "write">;
+  /** Direction ou département de rattachement (id de la fiche de l'organigramme) */
+  org_unit?: string;
   auth_source: "entra" | "ad" | "dev" | "local";
   must_change?: boolean;
 }

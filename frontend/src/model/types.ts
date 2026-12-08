@@ -53,6 +53,7 @@ export interface Relation {
 }
 
 export type FieldType =
+  | "applist"
   | "text"
   | "textarea"
   | "number"
@@ -87,6 +88,10 @@ export interface FieldDef {
   hidden?: boolean;
   /** Réservé à la DSI : masqué pour les déclarants */
   dsiOnly?: boolean;
+  /** Champ personnalisé : qui le voit (tout le monde, la direction concernée, la DSI seulement) */
+  visibility?: "all" | "direction" | "dsi";
+  /** Valeurs proposées à la DSI seulement (ex. statut « En projet ») */
+  dsiValues?: string[];
   /** Matériel : affiché seulement pour les types qui posent ces questions (catalogue) */
   qsets?: string[];
   /** Détail facultatif, replié dans les formulaires guidés */
@@ -251,7 +256,7 @@ export interface DB {
   audit: AuditEntry[];
   customFields: Partial<Record<EntityType, FieldDef[]>>;
   /** Réglages des administrateurs (catalogue des types de matériel) */
-  settings?: { deviceCatalog?: any };
+  settings?: { deviceCatalog?: any; collect?: { deadline?: string | null; reviewSince?: string | null } };
   /** Administrateurs : personnes connectées sans accès (invités) */
   pendingAccess?: { id: number; display_name?: string; username: string; email?: string; access_request?: { need: string; direction?: string; note?: string; at: string } | null; last_login_at?: string }[];
   currentUser: string;

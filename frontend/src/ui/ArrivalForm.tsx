@@ -103,7 +103,7 @@ export function ArrivalForm({ initial, onClose, onCreated }: { initial?: Record<
           </label>
           <label>
             <span className="lbl">Direction / équipe</span>
-            <EntityPicker value={f.team} onChange={(v) => set("team", v)} types={["actor"]} kinds={["Direction", "Équipe", "Service"]} />
+            <EntityPicker value={f.team} onChange={(v) => set("team", v)} types={["actor"]} kinds={["Direction", "Département", "Équipe", "Service"]} />
           </label>
           <label>
             <span className="lbl">Site</span>

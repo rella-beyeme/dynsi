@@ -56,7 +56,7 @@ export default function Discovery() {
       id = e.id;
       if (it.kind === "vm" && db.entities["inf-vsphere"]) addRel("hosted_on", e.id, "inf-vsphere");
     } else if (it.kind === "logiciel") {
-      const e = upsert({ type: "application", name: it.label, f: { status: it.signal === "shadow-it" ? "En étude" : "En production", hosting: "SaaS", criticality: "Faible", users: it.installs, solutionType: ["Je ne sais pas"] }, description: `${it.detail || ""} — ${it.installs || "?"} poste(s)`, source: "découverte" });
+      const e = upsert({ type: "application", name: it.label, f: { status: "En production", hosting: "SaaS", criticality: "Faible", users: it.installs, solutionType: ["Je ne sais pas"] }, description: `${it.detail || ""} — ${it.installs || "?"} poste(s)`, source: "découverte" });
       id = e.id;
     } else {
       let s = findHost(db, it.sourceHost), t = findHost(db, it.targetHost);

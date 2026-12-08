@@ -1,0 +1,436 @@
+{
+ "version": 2,
+ "source": "Organigramme Dyneff de novembre 2026, liste validée le 8 décembre 2026",
+ "directions": [
+  {
+   "id": "dir-direction-generale",
+   "name": "Direction générale",
+   "departments": []
+  },
+  {
+   "id": "dir-dsi",
+   "name": "DSI",
+   "departments": [
+    {
+     "id": "org-developpement-dsi",
+     "name": "Développement"
+    },
+    {
+     "id": "org-exploitation",
+     "name": "Exploitation"
+    },
+    {
+     "id": "org-cellule-process-et-methode",
+     "name": "Process & Méthode"
+    },
+    {
+     "id": "org-cellule-data",
+     "name": "Data"
+    }
+   ]
+  },
+  {
+   "id": "dir-direction-financiere",
+   "name": "Direction financière",
+   "departments": [
+    {
+     "id": "org-comptabilite",
+     "name": "Comptabilité"
+    },
+    {
+     "id": "org-comptabilite-bancaire",
+     "name": "Comptabilité bancaire"
+    },
+    {
+     "id": "org-tresorerie-corporate",
+     "name": "Trésorerie Corporate"
+    },
+    {
+     "id": "org-controle-de-gestion",
+     "name": "Contrôle de gestion"
+    },
+    {
+     "id": "org-credit-clients",
+     "name": "Crédit clients"
+    },
+    {
+     "id": "org-stocks",
+     "name": "Stocks"
+    },
+    {
+     "id": "org-flux-stations",
+     "name": "Flux stations"
+    }
+   ]
+  },
+  {
+   "id": "dir-achat",
+   "name": "Achat",
+   "departments": [
+    {
+     "id": "org-achats-energies",
+     "name": "Achats énergies"
+    },
+    {
+     "id": "org-approvisionnements",
+     "name": "Approvisionnements"
+    },
+    {
+     "id": "org-back-office-achat",
+     "name": "Back Office Achat"
+    },
+    {
+     "id": "org-declarations",
+     "name": "Déclarations"
+    }
+   ]
+  },
+  {
+   "id": "dir-services-support",
+   "name": "Services Support",
+   "departments": [
+    {
+     "id": "org-juridique",
+     "name": "Juridique"
+    },
+    {
+     "id": "org-ressources-humaines",
+     "name": "Ressources humaines"
+    },
+    {
+     "id": "org-communication",
+     "name": "Communication"
+    },
+    {
+     "id": "org-marketing",
+     "name": "Marketing"
+    },
+    {
+     "id": "org-web",
+     "name": "Web"
+    },
+    {
+     "id": "org-services-generaux",
+     "name": "Services généraux"
+    }
+   ]
+  },
+  {
+   "id": "dir-technique-hsse-rse",
+   "name": "Technique HSSE – RSE",
+   "departments": [
+    {
+     "id": "org-hsse-rse",
+     "name": "HSSE – RSE"
+    },
+    {
+     "id": "org-technique-back-office",
+     "name": "Technique – Back Office"
+    },
+    {
+     "id": "org-technique-maintenance",
+     "name": "Technique – Maintenance"
+    }
+   ]
+  },
+  {
+   "id": "dir-commerce",
+   "name": "Commerce",
+   "departments": [
+    {
+     "id": "org-cpa",
+     "name": "CPA"
+    },
+    {
+     "id": "org-c2e",
+     "name": "C2E"
+    },
+    {
+     "id": "org-administration-garage",
+     "name": "Administration Garage"
+    }
+   ]
+  },
+  {
+   "id": "dir-commerce-detail",
+   "name": "Commerce – Détail",
+   "departments": [
+    {
+     "id": "org-adv-detail",
+     "name": "ADV Détail"
+    },
+    {
+     "id": "org-animation-ct",
+     "name": "Animation CT"
+    },
+    {
+     "id": "org-agences-detail",
+     "name": "Agences de détail"
+    }
+   ]
+  },
+  {
+   "id": "dir-wholesale",
+   "name": "Wholesale",
+   "departments": [
+    {
+     "id": "org-professionnels-et-transporteurs",
+     "name": "Professionnels & Transporteurs"
+    },
+    {
+     "id": "org-gms-et-revendeurs",
+     "name": "GMS & Revendeurs"
+    },
+    {
+     "id": "org-dispatch",
+     "name": "Dispatch"
+    }
+   ]
+  },
+  {
+   "id": "dir-retail-stations-service",
+   "name": "Retail – Stations-service",
+   "departments": [
+    {
+     "id": "org-stations-autoroutieres-region-nord",
+     "name": "Stations autoroutières Nord"
+    },
+    {
+     "id": "org-stations-autoroutieres-region-sud",
+     "name": "Stations autoroutières Sud"
+    },
+    {
+     "id": "org-stations-routieres",
+     "name": "Stations routières"
+    },
+    {
+     "id": "org-developpement-commercial-retail",
+     "name": "Développement commercial Retail"
+    },
+    {
+     "id": "org-support-retail",
+     "name": "Support Retail"
+    },
+    {
+     "id": "org-cartes",
+     "name": "Cartes"
+    }
+   ]
+  },
+  {
+   "id": "dir-gazelec",
+   "name": "GazElec",
+   "departments": [
+    {
+     "id": "org-support-gazelec",
+     "name": "Support GazElec"
+    },
+    {
+     "id": "org-agence-gazelec-pole-vente",
+     "name": "Pôle Vente"
+    },
+    {
+     "id": "org-agence-gazelec-pole-ventes-partenaires",
+     "name": "Pôle Ventes Partenaires"
+    },
+    {
+     "id": "org-agence-gazelec-pole-suivi-client",
+     "name": "Pôle Suivi Client"
+    },
+    {
+     "id": "org-agence-gazelec-back-office",
+     "name": "Back Office"
+    }
+   ]
+  },
+  {
+   "id": "dir-marches",
+   "name": "Marchés",
+   "departments": []
+  },
+  {
+   "id": "dir-business-development",
+   "name": "Business Development",
+   "departments": []
+  },
+  {
+   "id": "dir-filiales-de-detail",
+   "name": "Filiales de détail",
+   "departments": [
+    {
+     "id": "org-adv-filiales",
+     "name": "ADV Filiales"
+    }
+   ]
+  },
+  {
+   "id": "dir-filiales-cvc",
+   "name": "Filiales CVC",
+   "departments": []
+  },
+  {
+   "id": "dir-dyneff-espagne",
+   "name": "Dyneff Espagne",
+   "departments": []
+  },
+  {
+   "id": "dir-natgas",
+   "name": "natGAS",
+   "departments": []
+  }
+ ],
+ "merge": {
+  "org-direction-achat": {
+   "into": "dir-achat",
+   "company": null
+  },
+  "org-direction-commerce": {
+   "into": "dir-commerce",
+   "company": null
+  },
+  "org-direction-detail": {
+   "into": "dir-commerce-detail",
+   "company": null
+  },
+  "org-direction-wholesale": {
+   "into": "dir-wholesale",
+   "company": null
+  },
+  "org-direction-retail": {
+   "into": "dir-retail-stations-service",
+   "company": null
+  },
+  "org-direction-gazelec": {
+   "into": "dir-gazelec",
+   "company": null
+  },
+  "org-direction-filiales-de-detail": {
+   "into": "dir-filiales-de-detail",
+   "company": null
+  },
+  "org-direction-filiales-cvc": {
+   "into": "dir-filiales-cvc",
+   "company": null
+  },
+  "org-direction-services-support": {
+   "into": "dir-services-support",
+   "company": null
+  },
+  "org-direction-dsi": {
+   "into": "dir-dsi",
+   "company": null
+  },
+  "org-direction-technique-hsse-rse": {
+   "into": "dir-technique-hsse-rse",
+   "company": null
+  },
+  "org-agence-de-bayonne": {
+   "into": "org-agences-detail",
+   "company": null
+  },
+  "org-agence-de-bordeaux": {
+   "into": "org-agences-detail",
+   "company": null
+  },
+  "org-agence-de-carcassonne": {
+   "into": "org-agences-detail",
+   "company": null
+  },
+  "org-agence-de-lyon": {
+   "into": "org-agences-detail",
+   "company": null
+  },
+  "org-agence-de-marseille": {
+   "into": "org-agences-detail",
+   "company": null
+  },
+  "org-agence-de-montpellier-et-paris": {
+   "into": "org-agences-detail",
+   "company": null
+  },
+  "org-agence-de-narbonne": {
+   "into": "org-agences-detail",
+   "company": null
+  },
+  "org-agence-de-perpignan": {
+   "into": "org-agences-detail",
+   "company": null
+  },
+  "org-agence-de-toulouse": {
+   "into": "org-agences-detail",
+   "company": null
+  },
+  "org-alegri": {
+   "into": "dir-filiales-de-detail",
+   "company": "ent-alegri-sas"
+  },
+  "org-aubac": {
+   "into": "dir-filiales-de-detail",
+   "company": "ent-aubac-sas"
+  },
+  "org-beziat": {
+   "into": "dir-filiales-de-detail",
+   "company": null
+  },
+  "org-boissonnade": {
+   "into": "dir-filiales-de-detail",
+   "company": "ent-boissonnade-sas"
+  },
+  "org-combustibles-31": {
+   "into": "dir-filiales-de-detail",
+   "company": "ent-combustibles-31-sas"
+  },
+  "org-combustibles-de-cerdagne": {
+   "into": "dir-filiales-de-detail",
+   "company": "ent-combustibles-de-cerdagne-sas"
+  },
+  "org-geraud-tampier": {
+   "into": "dir-filiales-de-detail",
+   "company": "ent-geraud-tampier-sas"
+  },
+  "org-orceyre": {
+   "into": "dir-filiales-de-detail",
+   "company": "ent-orceyre-sas"
+  },
+  "org-plantier": {
+   "into": "dir-filiales-de-detail",
+   "company": "ent-plantier-sas"
+  },
+  "org-recoules": {
+   "into": "dir-filiales-de-detail",
+   "company": "ent-david-recoules-sas"
+  },
+  "org-rossignol": {
+   "into": "dir-filiales-de-detail",
+   "company": "ent-rossignol-sas"
+  },
+  "org-tfz": {
+   "into": "dir-filiales-de-detail",
+   "company": "ent-travaux-forestiers-zaplotny-tfz"
+  },
+  "org-tpdt": {
+   "into": "dir-filiales-de-detail",
+   "company": "ent-tp-distribution-sarl"
+  },
+  "org-aneo": {
+   "into": "dir-filiales-cvc",
+   "company": "ent-aneo"
+  },
+  "org-france-habitat-enr": {
+   "into": "dir-filiales-cvc",
+   "company": "ent-france-habitat-enr-sas"
+  },
+  "org-global-ethic-delta": {
+   "into": "dir-filiales-cvc",
+   "company": "ent-global-ethic-delta"
+  },
+  "org-jean-et-barthes": {
+   "into": "dir-filiales-cvc",
+   "company": "ent-jean-et-barthes-entreprise"
+  },
+  "org-neel-fraisse": {
+   "into": "dir-filiales-cvc",
+   "company": "ent-neel-fraisse"
+  }
+ }
+}

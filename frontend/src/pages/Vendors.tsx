@@ -4,6 +4,7 @@ import type { VendorAnswer } from "../model/types";
 import { VENDOR_QUESTIONS } from "../model/schema";
 import { Badge, Bar, Btn, Card, Crit, EntityLink, Icon, Modal, fmtDate, openEntity } from "../ui/kit";
 import { vendorScore } from "./Dashboard";
+import { annualCost, euro } from "../model/solution";
 
 const scoreColor = (s?: number) => (s === undefined ? "#94a3b8" : s >= 80 ? "#018752" : s >= 60 ? "#d97706" : "#EF3125");
 
@@ -43,6 +44,7 @@ export default function Vendors() {
           Fournisseur
         </Btn>
       </div>
+      <EditorDependency />
       <div>
         <Card pad={false}>
           <table className="tbl">
@@ -153,5 +155,96 @@ export default function Vendors() {
         )}
       </div>
     </div>
+  );
+}
+
+
+/**
+ * Point 38 : dépendance à un éditeur. Par éditeur (champ « Éditeur » des fiches
+ * et liens « fourni par ») : nombre de solutions, coût total, solutions critiques.
+ * Alerte quand un éditeur porte beaucoup d'outils ou une grosse part du coût
+ * (cas PC Soft / WinDev : de 20 000 à 170 000 € par an).
+ */
+function EditorDependency() {
+  const db = useStore((s) => s.db);
+  const [all, setAll] = useState(false);
+  const rows = React.useMemo(() => {
+    const key = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\b(sas|sa|sarl|inc|ltd|gmbh)\b/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+    const groups = new Map<string, { name: string; apps: Set<string> }>();
+    const add = (name: string, app: string) => {
+      const k = key(name);
+      if (!k) return;
+      if (!groups.has(k)) groups.set(k, { name, apps: new Set() });
+      groups.get(k)!.apps.add(app);
+    };
+    const apps = byType(db, "application").filter((a) => a.f.status !== "Décommissionnée");
+    for (const a of apps) {
+      if (a.f.editor) add(String(a.f.editor), a.id);
+      for (const r of db.relations) if (r.kind === "provided_by" && r.from === a.id && db.entities[r.to]) add(db.entities[r.to].name, a.id);
+      // Applications portées par une plateforme (WinDev) : elles comptent pour l'éditeur de la plateforme
+    }
+    const total = apps.reduce((s, a) => s + annualCost(a.f), 0) || 1;
+    return [...groups.values()]
+      .map((g) => {
+        const list = [...g.apps].map((id) => db.entities[id]);
+        const hosted = list.reduce((s, a) => s + (Array.isArray(a.f.hostedApps) ? a.f.hostedApps.length : 0), 0);
+        const cost = list.reduce((s, a) => s + annualCost(a.f), 0);
+        const critical = list.filter((a) => ["Vitale", "Élevée"].includes(a.f.criticality)).length + list.reduce((s, a) => s + (Array.isArray(a.f.hostedApps) ? a.f.hostedApps.filter((x: any) => x.critical).length : 0), 0);
+        const share = Math.round((100 * cost) / total);
+        const alert = list.length + hosted >= 5 || share >= 20 || (critical >= 3 && list.length >= 3);
+        return { name: g.name, list, hosted, cost, critical, share, alert };
+      })
+      .filter((g) => g.list.length + g.hosted >= 2 || g.cost > 0)
+      .sort((a, b) => Number(b.alert) - Number(a.alert) || b.list.length + b.hosted - (a.list.length + a.hosted) || b.cost - a.cost);
+  }, [db]);
+  if (!rows.length) return null;
+  const shown = all ? rows : rows.slice(0, 8);
+  return (
+    <Card title={<>Dépendance aux éditeurs {rows.some((r) => r.alert) && <Badge color="#EF3125">{rows.filter((r) => r.alert).length} à surveiller</Badge>}</>} className="mb">
+      <p className="muted small">
+        Combien d'outils et quelle part du coût reposent sur un même éditeur. Un éditeur qui porte beaucoup d'outils peut imposer ses prix (cas PC Soft : de 20 000 à 170 000 € par an) : c'est là qu'une solution de rechange compte le plus.
+      </p>
+      <table className="tbl compact">
+        <thead>
+          <tr>
+            <th>Éditeur</th>
+            <th className="num">Solutions</th>
+            <th className="num">Dont critiques</th>
+            <th className="num">Coût annuel</th>
+            <th className="num">Part du coût</th>
+          </tr>
+        </thead>
+        <tbody>
+          {shown.map((g) => (
+            <tr key={g.name}>
+              <td>
+                <b>{g.name}</b> {g.alert && <Badge color="#EF3125">concentration</Badge>}
+                <div className="muted small">
+                  {g.list.slice(0, 4).map((a, i) => (
+                    <React.Fragment key={a.id}>
+                      {i > 0 && ", "}
+                      <button className="link-plain" onClick={() => openEntity(a.id)}>
+                        {a.name}
+                      </button>
+                    </React.Fragment>
+                  ))}
+                  {g.list.length > 4 ? "…" : ""}
+                  {g.hosted ? ` · ${g.hosted} application(s) portée(s)` : ""}
+                </div>
+              </td>
+              <td className="num">{g.list.length + g.hosted}</td>
+              <td className="num">{g.critical || "—"}</td>
+              <td className="num">{g.cost ? euro(g.cost) : "—"}</td>
+              <td className="num">{g.cost ? `${g.share} %` : "—"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {rows.length > 8 && (
+        <Btn small kind="ghost" onClick={() => setAll(!all)}>
+          {all ? "Réduire" : `Voir les ${rows.length} éditeurs`}
+        </Btn>
+      )}
+    </Card>
   );
 }

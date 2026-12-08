@@ -187,7 +187,7 @@ authRouter.post("/dev/login", async (req, res) => {
   const role = ["superadmin", "admin", "editor", "business", "declarant", "guest"].includes(req.body?.role) ? req.body.role : "guest";
   const preset = role === "declarant" && PRESETS[req.body?.preset] ? req.body.preset : "";
   const names = { superadmin: "Super administrateur (démo)", admin: "Rémi (Méthodes & Process)", editor: "Raphaël (DSI)", business: "Contributeur Qualité", declarant: "Référent GazElec (déclarant)", guest: "Nouvel arrivant (invité)" };
-  const presetNames = { infra: "Lionel (déclarant infra)", dev: "Équipe dev (déclarant)", support: "Support (déclarant arrivées)" };
+  const presetNames = { infra: "Lionel (déclarant infra)", dev: "Équipe dev (déclarant)", support: "Support (déclarant arrivées)", manager: "Manager (déclarant pilotage)" };
   const r = await q(
     `INSERT INTO app_user (username, auth_source, display_name, role, scopes, last_login_at) VALUES ($1,'dev',$2,$3,$4, now())
      ON CONFLICT (auth_source, username) DO UPDATE SET role=EXCLUDED.role, scopes=EXCLUDED.scopes, last_login_at=now() RETURNING *`,

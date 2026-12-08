@@ -125,7 +125,7 @@ export function buildStarter(): DB {
   }, "Remplace DynDraw (schémas draw.io) et réunit le prototype DynMap (recensement, coûts) et la cartographie dynCarto.");
   S("app-dynia", "DynIA", {
     solutionType: "IA",
-    status: "En étude",
+    status: "En projet",
     hosting: "On-premise",
     managedBy: "DSI",
     ownerService: D("DSI"),

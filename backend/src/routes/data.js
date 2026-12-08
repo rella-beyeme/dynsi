@@ -7,7 +7,7 @@ import { q, tx } from "../db.js";
 import { audit } from "../audit.js";
 import { ROLES, BUSINESS_RELATIONS, DECLARANT_RELATIONS, canWriteType, ownPending, requireRole } from "../security.js";
 import { config } from "../config.js";
-import { canDrawScope, canSeeMap, keepDsi, readableTypes, stripDsi } from "../scopes.js";
+import { HIDDEN_TYPES, actorMap, canDrawScope, canPilot, canSeeMap, customReserved, keepDsi, ofMyDirection, readableTypes, stripDsi } from "../scopes.js";
 import { runConnector } from "../connectors/index.js";
 
 export const dataRouter = express.Router();
@@ -126,6 +126,12 @@ dataRouter.get("/bootstrap", wrap(async (req, res) => {
     q("SELECT key, value FROM app_setting"),
   ]);
   const u = user(req);
+  // Processus et flux ne sont plus gérés (8 décembre) : gardés en base, plus envoyés
+  {
+    const hid = new Set(ents.rows.filter((r) => HIDDEN_TYPES.includes(r.type)).map((r) => r.id));
+    ents.rows = ents.rows.filter((r) => !hid.has(r.id));
+    rels.rows = rels.rows.filter((r) => !hid.has(r.from_id) && !hid.has(r.to_id));
+  }
   // Contributeur métier : la cartographie et le pilotage, pas l'exploitation de la DSI
   // (parc, arrivées, profils de poste, découverte réseau)
   if (u.role === "business") {
@@ -141,11 +147,20 @@ dataRouter.get("/bootstrap", wrap(async (req, res) => {
   if (u.role === "declarant") {
     const sc = u.scopes || { solutions: "write" };
     const readable = readableTypes(sc);
-    ents.rows = ents.rows.filter((r) => readable.has(r.type)).map((r) => ({ ...r, fields: stripDsi(r.fields) }));
+    const actors = actorMap(ents.rows);
+    // Les projets (statut « En projet ») restent à la DSI ; coût estimé et engagement visibles pour sa direction
+    ents.rows = ents.rows
+      .filter((r) => readable.has(r.type) && !(r.type === "application" && r.fields?.status === "En projet"))
+      .map((r) => ({ ...r, fields: stripDsi(r.fields, r.type === "application" && ofMyDirection(actors, u, r.fields), customReserved(cfs.rows, r.type)) }));
     const seen = new Set(ents.rows.map((r) => r.id));
     rels.rows = rels.rows.filter((r) => seen.has(r.from_id) && seen.has(r.to_id));
-    for (const x of [reqs, asm, srcs, disc, ans]) x.rows = [];
-    fws.rows = [];
+    // Pilotage : référentiels de conformité et évaluations des objets visibles, en lecture
+    if (canPilot(sc)) asm.rows = asm.rows.filter((a) => seen.has(a.entity_id));
+    else {
+      for (const x of [reqs, asm]) x.rows = [];
+      fws.rows = [];
+    }
+    for (const x of [srcs, disc, ans]) x.rows = [];
     if (!canSeeMap(sc)) {
       dgs.rows = [];
       revs.rows = [];
@@ -201,14 +216,24 @@ dataRouter.put("/entities/:id", wrap(async (req, res) => {
   let fields = cleanFields(b.f ?? b.fields);
   for (const k of SERVER_FIELDS) delete fields[k];
   const u = user(req);
-  if (b.type === "flow" && (!fields.source || !fields.target)) throw new HttpError(400, "Un flux doit avoir une source et une destination");
+  if (HIDDEN_TYPES.includes(b.type)) throw new HttpError(400, "Les processus et les flux ne sont plus gérés dans DynMapSI");
+  if (u.role === "declarant" && b.type === "application" && fields.status === "En projet") throw new HttpError(403, "Le statut « En projet » est réservé à la DSI");
   const source = ["manuel", "import", "découverte"].includes(b.source) ? b.source : "manuel";
 
   const out = await tx(async (c) => {
     const before = (await c.query("SELECT * FROM entity WHERE id=$1 FOR UPDATE", [id])).rows[0];
     if (before && before.type !== b.type) throw new HttpError(409, "Cet identifiant est déjà utilisé par un autre type d'objet");
     // Coûts et contrats réservés à la DSI : un déclarant ne les voit pas, ses envois sont ignorés
-    if (u.role === "declarant") fields = keepDsi(fields, before?.fields || {});
+    if (u.role === "declarant") {
+      if (before?.fields?.status === "En projet") throw new HttpError(403, "Cette fiche est un projet suivi par la DSI");
+      const actors = actorMap((await c.query("SELECT id, type, fields FROM entity WHERE type='actor'")).rows);
+      // Coût estimé et engagement : seulement si la solution concerne sa direction (avant ou après la modification)
+      const mine = b.type === "application" && (ofMyDirection(actors, u, fields) || ofMyDirection(actors, u, before?.fields));
+      const reserved = customReserved((await c.query("SELECT * FROM custom_field")).rows, b.type);
+      fields = keepDsi(fields, before?.fields || {}, mine, reserved);
+      req._mine = mine;
+      req._reserved = reserved;
+    }
     if (before && before.type !== b.type) throw new HttpError(409, "Le type d'un objet ne peut pas changer");
     if (before && !canWriteType(u, before.type)) throw new HttpError(403, "Droits insuffisants");
     if (b.type === "application") {
@@ -248,7 +273,7 @@ dataRouter.put("/entities/:id", wrap(async (req, res) => {
     }
     return row;
   });
-  res.json(mapEntity(u.role === "declarant" ? { ...out, fields: stripDsi(out.fields) } : out));
+  res.json(mapEntity(u.role === "declarant" ? { ...out, fields: stripDsi(out.fields, !!req._mine, req._reserved) } : out));
 }));
 
 function pick(row, keys) {
@@ -256,6 +281,55 @@ function pick(row, keys) {
   for (const k of keys) o[k] = k === "nom" ? row.name : k === "code" ? row.code : row.fields?.[k];
   return o;
 }
+
+// Fusionner deux fiches en doublon (DSI) : liens, références et champs vides repris, l'autre nom gardé
+dataRouter.post("/entities/:id/merge", requireRole("editor"), wrap(async (req, res) => {
+  const into = String(req.body?.into || "");
+  const id = req.params.id;
+  if (!ID_RE.test(id) || !ID_RE.test(into) || id === into) throw new HttpError(400, "Fusion impossible");
+  const out = await tx(async (c) => {
+    const src = (await c.query("SELECT * FROM entity WHERE id=$1 FOR UPDATE", [id])).rows[0];
+    const dst = (await c.query("SELECT * FROM entity WHERE id=$1 FOR UPDATE", [into])).rows[0];
+    if (!src || !dst) throw new HttpError(404, "Fiche introuvable");
+    if (src.type !== dst.type) throw new HttpError(400, "Deux fiches de types différents ne se fusionnent pas");
+    const f = { ...dst.fields };
+    for (const [k, v] of Object.entries(src.fields || {})) {
+      if (SERVER_FIELDS.includes(k)) continue;
+      const cur = f[k];
+      if (Array.isArray(v) && Array.isArray(cur)) f[k] = [...new Set([...cur, ...v].map((x) => (typeof x === "object" ? JSON.stringify(x) : x)))].map((x) => (typeof x === "string" && x.startsWith("{") ? JSON.parse(x) : x));
+      else if (cur === undefined || cur === null || cur === "" || (Array.isArray(cur) && !cur.length)) f[k] = v;
+    }
+    const names = new Set(String(f.otherNames || "").split(",").map((x) => x.trim()).filter(Boolean));
+    names.add(src.name);
+    for (const x of String(src.fields?.otherNames || "").split(",").map((y) => y.trim()).filter(Boolean)) names.add(x);
+    names.delete(dst.name);
+    f.otherNames = [...names].join(", ");
+    // Liens : repris par la fiche gardée, sans doublon ni boucle
+    await c.query("UPDATE relation SET from_id=$2 WHERE from_id=$1", [id, into]);
+    await c.query("UPDATE relation SET to_id=$2 WHERE to_id=$1", [id, into]);
+    await c.query("DELETE FROM relation WHERE from_id=to_id");
+    await c.query("DELETE FROM relation a USING relation b WHERE a.id > b.id AND a.kind=b.kind AND a.from_id=b.from_id AND a.to_id=b.to_id");
+    // Références dans les champs des autres fiches
+    const refs = (await c.query("SELECT id, fields FROM entity WHERE id NOT IN ($1,$2) AND fields::text LIKE $3", [id, into, `%"${id}"%`])).rows;
+    for (const r of refs) {
+      const g = { ...r.fields };
+      for (const [k, v] of Object.entries(g)) {
+        if (v === id) g[k] = into;
+        else if (Array.isArray(v) && v.includes(id)) g[k] = [...new Set(v.map((x) => (x === id ? into : x)))];
+      }
+      await c.query("UPDATE entity SET fields=$2, updated_at=now() WHERE id=$1", [r.id, g]);
+    }
+    await c.query("UPDATE app_user SET org_unit=$2 WHERE org_unit=$1", [id, into]);
+    await c.query("UPDATE user_invite SET org_unit=$2 WHERE org_unit=$1", [id, into]);
+    await c.query("UPDATE assessment SET entity_id=$2 WHERE entity_id=$1 AND NOT EXISTS (SELECT 1 FROM assessment a WHERE a.entity_id=$2 AND a.requirement_id=assessment.requirement_id)", [id, into]);
+    await c.query("DELETE FROM assessment WHERE entity_id=$1", [id]);
+    const row = (await c.query("UPDATE entity SET fields=$2, version=version+1, updated_by=$3, updated_at=now() WHERE id=$1 RETURNING *", [into, f, who(req)])).rows[0];
+    await c.query("DELETE FROM entity WHERE id=$1", [id]);
+    await audit(req, "fusion", dst.type, into, { text: `« ${src.name} » fusionnée dans « ${dst.name} »`, before: src.fields }, dst.name, c);
+    return row;
+  });
+  res.json(mapEntity(out));
+}));
 
 dataRouter.delete("/entities/:id", wrap(async (req, res) => {
   await tx(async (c) => {
@@ -592,7 +666,21 @@ dataRouter.delete("/views/:id", wrap(async (req, res) => {
 
 dataRouter.put("/custom-fields/:type", requireRole("admin"), wrap(async (req, res) => {
   if (!TYPES.includes(req.params.type)) throw new HttpError(400, "Type inconnu");
-  const fields = (Array.isArray(req.body?.fields) ? req.body.fields : []).filter((f) => KEY_RE.test(f.key)).slice(0, 60);
+  // Champs personnalisés (point 19) : libellé, aide, format, choix, étape, visibilité ; « obligatoire » déconseillé
+  const TYPES_CF = ["text", "textarea", "number", "money", "date", "bool", "select", "multiselect", "url"];
+  const fields = (Array.isArray(req.body?.fields) ? req.body.fields : [])
+    .filter((f) => f && KEY_RE.test(f.key) && String(f.label || "").trim())
+    .slice(0, 60)
+    .map((f) => ({
+      key: f.key,
+      label: String(f.label).trim().slice(0, 80),
+      type: TYPES_CF.includes(f.type) ? f.type : "text",
+      group: str(f.group, 60) || "Personnalisé",
+      help: str(f.help, 400) || undefined,
+      options: Array.isArray(f.options) ? f.options.map((o) => String(o).trim().slice(0, 80)).filter(Boolean).slice(0, 50) : undefined,
+      visibility: ["all", "direction", "dsi"].includes(f.visibility) ? f.visibility : f.dsiOnly ? "dsi" : "all",
+      required: f.required === true || undefined,
+    }));
   await q("INSERT INTO custom_field (entity_type, fields) VALUES ($1,$2) ON CONFLICT (entity_type) DO UPDATE SET fields=EXCLUDED.fields", [req.params.type, JSON.stringify(fields)]);
   await audit(req, "modification", "modèle", req.params.type, { text: `${fields.length} champ(s) personnalisé(s)` }, `Modèle ${req.params.type}`);
   res.json({ ok: true });
@@ -601,7 +689,7 @@ dataRouter.put("/custom-fields/:type", requireRole("admin"), wrap(async (req, re
 // ---------------------------------------------------------------------
 // Réglages (administrateurs) : catalogue des types de matériel
 // ---------------------------------------------------------------------
-const SETTINGS = ["deviceCatalog"];
+const SETTINGS = ["deviceCatalog", "collect"];
 const clip = (v, n) => (typeof v === "string" ? v.slice(0, n) : undefined);
 const QSETS = ["poste", "mobile", "serveur", "stockage", "reseau", "terrain", "bureau", "aucune"];
 function cleanCatalog(v) {
@@ -630,9 +718,22 @@ function cleanCatalog(v) {
 dataRouter.put("/settings/:key", requireRole("admin"), wrap(async (req, res) => {
   const key = req.params.key;
   if (!SETTINGS.includes(key)) throw new HttpError(400, "Réglage inconnu");
-  const value = cleanCatalog(req.body?.value);
+  let value, text, label;
+  if (key === "collect") {
+    // Échéance de la collecte, affichée aux déclarants
+    const d = String(req.body?.value?.deadline || "");
+    const r = String(req.body?.value?.reviewSince || "");
+    for (const x of [d, r]) if (x && !/^\d{4}-\d{2}-\d{2}$/.test(x)) throw new HttpError(400, "Date invalide");
+    value = { deadline: d || null, reviewSince: r || null };
+    text = `Échéance de collecte : ${d || "aucune"} · revue des outils depuis : ${r || "aucune"}`;
+    label = "Collecte";
+  } else {
+    value = cleanCatalog(req.body?.value);
+    text = `Catalogue du matériel : ${value.types.length} type(s), ${value.families.length} famille(s)`;
+    label = "Types de matériel";
+  }
   await q("INSERT INTO app_setting (key, value, updated_by) VALUES ($1,$2,$3) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, updated_at=now(), updated_by=EXCLUDED.updated_by", [key, JSON.stringify(value), who(req)]);
-  await audit(req, "modification", "modèle", key, { text: `Catalogue du matériel : ${value.types.length} type(s), ${value.families.length} famille(s)` }, "Types de matériel");
+  await audit(req, "modification", "modèle", key, { text }, label);
   res.json({ ok: true, value });
 }));
 

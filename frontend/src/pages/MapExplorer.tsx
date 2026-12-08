@@ -3,7 +3,7 @@ import { ReactFlow, Background, Controls, Handle, Position, MarkerType, useNodes
 import "@xyflow/react/dist/style.css";
 import { uid, useStore } from "../model/store";
 import type { DB, Entity, EntityType, MapMode, SavedView } from "../model/types";
-import { CRIT_COLOR, TYPES } from "../model/schema";
+import { CRIT_COLOR, RELATIONS, TYPES } from "../model/schema";
 import { allEdges, buildView, computeImpact, computeUpstream, viewToSkeleton, type GView } from "../model/graph";
 import { Badge, Btn, EntityLink, EntityPicker, Icon } from "../ui/kit";
 import { go } from "../ui/nav";
@@ -15,10 +15,9 @@ import { activeAlternatives, bestExit, euro, monthlyCost, solTypeLabel } from ".
 
 const QUESTIONS: { id: MapMode; icon: string; q: string; ask: string; types: EntityType[]; title: string }[] = [
   { id: "impact", icon: "Zap", q: "Qu'est-ce qui s'arrête si un élément tombe en panne ?", ask: "Quel élément tombe en panne ou doit être arrêté ?", types: ["application", "infra", "site", "vendor"], title: "Si cet élément s'arrête" },
-  { id: "dependances", icon: "Layers", q: "De quoi un service dépend-il ?", ask: "Quelle direction, équipe, activité ou solution ?", types: ["actor", "process", "application"], title: "Ce dont il dépend" },
-  { id: "ecosysteme", icon: "Orbit", q: "Avec quoi un élément est-il en relation ?", ask: "Quel élément voulez-vous situer ?", types: ["application", "infra", "process", "data", "vendor", "site"], title: "Relations directes" },
-  { id: "flux", icon: "Route", q: "Par où passe une donnée ?", ask: "Quelle donnée voulez-vous suivre ?", types: ["data"], title: "Circulation d'une donnée" },
-  { id: "urbanisation", icon: "Rows3", q: "Avec quels outils un processus métier fonctionne-t-il ?", ask: "Quel processus métier ?", types: ["process"], title: "Outillage d'un processus" },
+  { id: "dependances", icon: "Layers", q: "De quoi un service dépend-il ?", ask: "Quelle direction, quel département ou quelle solution ?", types: ["actor", "application"], title: "Ce dont il dépend" },
+  { id: "ecosysteme", icon: "Orbit", q: "Avec quoi un élément est-il en relation ?", ask: "Quel élément voulez-vous situer ?", types: ["application", "infra", "data", "vendor", "site"], title: "Relations directes" },
+  // « Par où passe une donnée » et « Outillage d'un processus » : retirés avec les flux et les processus (8 décembre)
 ];
 const ALL_LAYERS: EntityType[] = ["process", "application", "infra", "data", "actor", "site", "vendor", "risk"];
 /** Par défaut : ni responsables ni fournisseurs (ils restent listés dans les fiches et le panneau d'impact). */
@@ -371,6 +370,11 @@ export default function MapExplorer({ params, onOpen }: { params: Record<string,
         <button className="link" onClick={() => go("carto")}>
           ← Autre question
         </button>
+          {params.back && db.entities[params.back] && (
+            <button className="link back-chip" onClick={() => onOpen(params.back)}>
+              ← Revenir à la fiche {db.entities[params.back].name}
+            </button>
+          )}
         <h3 className="mapx-q">
           <Icon name={question!.icon} size={16} /> {question!.q}
         </h3>
@@ -456,6 +460,7 @@ export default function MapExplorer({ params, onOpen }: { params: Record<string,
 
         {advanced && (
           <div className="adv">
+            {mode === "ecosysteme" && focus && <EcoWhy focus={focus} onOpen={onOpen} />}
             {(mode === "ecosysteme" || mode === "impact" || mode === "dependances") && (
               <label>
                 {mode !== "ecosysteme" ? `Cascade : ${depth} étape${depth > 1 ? "s" : ""} au plus` : `Distance : ${depth === 1 ? "voisins directs" : depth + " niveaux"}`}
@@ -664,5 +669,48 @@ function ImpactBlock({ title, items, extra, color }: { title: string; items: [st
         ))}
       </ul>
     </>
+  );
+}
+
+
+/** Point 8 : pourquoi chaque élément voisin est affiché (le lien qui le relie) */
+function EcoWhy({ focus, onOpen }: { focus: string; onOpen: (id: string) => void }) {
+  const db = useStore((s) => s.db);
+  const rows = useMemo(() => {
+    const out = new Map<string, string[]>();
+    for (const g of allEdges(db)) {
+      if (g.from !== focus && g.to !== focus) continue;
+      const other = g.from === focus ? g.to : g.from;
+      if (!db.entities[other]) continue;
+      const rel = (RELATIONS as any)[g.kind];
+      const why =
+        g.kind === "owner" ? (g.from === focus ? "elle en est propriétaire" : "direction propriétaire") :
+        g.kind === "user" ? (g.from === focus ? "elle l'utilise" : "l'utilise") :
+        g.kind === "parent" ? (g.from === focus ? "en fait partie" : "en fait partie") :
+        rel ? (g.from === focus ? rel.label : rel.inverse) + (g.label && g.label !== rel.label ? ` (${g.label})` : "") :
+        g.label || g.kind;
+      out.set(other, [...(out.get(other) || []), why]);
+    }
+    return [...out.entries()].map(([id, why]) => ({ e: db.entities[id], why: [...new Set(why)] })).sort((a, b) => a.e.type.localeCompare(b.e.type) || a.e.name.localeCompare(b.e.name));
+  }, [db, focus]);
+  return (
+    <div>
+      <div className="group-t">Pourquoi ces éléments ?</div>
+      {!rows.length ? (
+        <p className="muted small">Aucun lien pour l'instant. C'est possible : une application peut fonctionner seule, sans dépendre d'une autre.</p>
+      ) : (
+        <ul className="eco-why">
+          {rows.slice(0, 40).map(({ e, why }) => (
+            <li key={e.id}>
+              <button className="link-plain" onClick={() => onOpen(e.id)}>
+                {e.name}
+              </button>
+              <span className="muted small"> : {why.join(", ")}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="muted small">Une application n'a pas besoin d'être reliée à tout : ne sont affichés que les liens renseignés dans les fiches.</p>
+    </div>
   );
 }

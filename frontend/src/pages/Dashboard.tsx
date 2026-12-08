@@ -105,7 +105,7 @@ export default function Dashboard() {
             {db.pendingAccess!.slice(0, 5).map((p) => p.display_name || p.username).join(", ")}
             {db.pendingAccess!.length > 5 ? "…" : ""}. Elles ne voient rien tant que vous ne leur donnez pas de rôle.
           </div>
-          <button className="btn btn-sm btn-primary" onClick={() => go("parametres")}>
+          <button className="btn btn-sm btn-primary" onClick={() => go("parametres", { section: "demandes" })}>
             Donner les accès
           </button>
         </div>

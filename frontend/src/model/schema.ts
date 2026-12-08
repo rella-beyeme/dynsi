@@ -18,7 +18,7 @@ export interface TypeMeta {
 export const TYPES: Record<EntityType, TypeMeta> = {
   process: { label: "Processus", plural: "Processus & activités", color: "#7c3aed", bg: "#f3e8ff", icon: "Workflow", layer: "Métier" },
   application: { label: "Solution", plural: "Solutions", color: "#EF3125", bg: "#fde8eb", icon: "AppWindow", layer: "Applicative" },
-  data: { label: "Donnée", plural: "Données", color: "#0e7490", bg: "#dff5f9", icon: "Database", layer: "Données" },
+  data: { label: "Base de données", plural: "Bases de données", color: "#0e7490", bg: "#dff5f9", icon: "Database", layer: "Données" },
   flow: { label: "Flux", plural: "Flux", color: "#475569", bg: "#eef2f6", icon: "ArrowLeftRight", layer: "Applicative" },
   infra: { label: "Composant d'infra", plural: "Infrastructure", color: "#1d4ed8", bg: "#e3ecff", icon: "Server", layer: "Infrastructure" },
   site: { label: "Site", plural: "Sites", color: "#a16207", bg: "#fdf3d7", icon: "MapPin", layer: "Physique" },
@@ -43,14 +43,27 @@ export const DIC = ["1 - Faible", "2 - Moyen", "3 - Fort", "4 - Très fort"];
 export const SOLUTION_TYPES = [
   "Logiciel installé sur le poste",
   "Application en ligne d'un fournisseur",
+  "Progiciel installé sur nos serveurs",
+  "Application sur l'AS400",
   "Application développée par Dyneff",
   "Site web",
   "Fichier Excel ou Access",
   "Assistant IA",
   "Équipement avec son logiciel",
   "Service géré par un prestataire",
-  "Brique technique (DSI)",
+  "Brique technique ou traitement automatique",
   "Je ne sais pas",
+];
+/** Couches de la chaîne de valeur d'une direction (point 36, modèle présenté par Gaz-Élec) */
+export const VALUE_LAYERS = [
+  "Canaux et espace client",
+  "Souscription et vente",
+  "Prospects et relation client",
+  "Gestion métier et ERP",
+  "Interfaces et flux historiques",
+  "Finance et comptabilité",
+  "Données et pilotage",
+  "Outils de travail",
 ];
 /** Statuts d'une solution de rechange */
 export { ALT_STATUSES } from "./types";
@@ -75,41 +88,53 @@ const RACK_KINDS = [...HOST_KINDS, "Équipement réseau", "Pare-feu"];
 
 export const FIELDS: Record<EntityType, FieldDef[]> = {
   application: [
-    // ---- Identité
-    { key: "solutionType", label: "Types de solution", type: "multiselect", options: SOLUTION_TYPES, list: true, group: "Identité", required: true },
-    { key: "ownerService", label: "Direction / service propriétaire", type: "ref", refTypes: ["actor"], kinds: ["Direction", "Équipe", "Service"], group: "Identité", required: true },
-    { key: "parentSolution", label: "Module de… (facultatif)", type: "ref", refTypes: ["application"], group: "Identité", help: "Ex. un module de l'ERP, un site rattaché à une plateforme" },
+    // ---- Identité : seul le nom est obligatoire (8 décembre)
+    { key: "solutionType", label: "Types de solution", type: "multiselect", options: SOLUTION_TYPES, list: true, group: "Identité" },
     { key: "editor", label: "Éditeur / prestataire", type: "text", group: "Identité" },
+    { key: "otherNames", label: "Autres noms", type: "text", group: "Identité" },
     { key: "businessPurpose", label: "À quoi elle sert", type: "textarea", group: "Identité" },
-    { key: "status", label: "Statut", type: "select", options: ["En étude", "En développement", "En production", "Dépréciée", "Décommissionnée"], list: true, group: "Identité" },
+    { key: "ownerService", label: "Qui gère l'outil (direction propriétaire)", type: "ref", refTypes: ["actor"], kinds: ["Direction", "Équipe", "Département", "Service"], group: "Identité" },
+    { key: "userServices", label: "Qui l'utilise", type: "refs", refTypes: ["actor"], kinds: ["Direction", "Équipe", "Département", "Service"], group: "Identité" },
+    { key: "allCompany", label: "Toute l'entreprise l'utilise", type: "bool", group: "Identité" },
+    { key: "status", label: "Statut", type: "select", options: ["En production", "En projet", "Dépréciée", "Décommissionnée"], dsiValues: ["En projet"], list: true, group: "Identité" },
+    { key: "plannedGoLive", label: "Mise en service prévue", type: "date", group: "Identité", showIf: { key: "status", in: ["En projet"] }, dsiOnly: true },
+    { key: "hostedApps", label: "Applications portées par cette plateforme", type: "applist", group: "Identité", showIf: { key: "solutionType", in: ["Application développée par Dyneff", "Brique technique ou traitement automatique", "Progiciel installé sur nos serveurs", "Application sur l'AS400"] } },
+    { key: "parentSolution", label: "Module de… (facultatif)", type: "ref", refTypes: ["application"], group: "Identité", help: "Ex. un module de l'ERP, un site rattaché à une plateforme" },
     { key: "technology", label: "Technologie", type: "text", group: "Identité" },
     // ---- Organisation (DynMap)
-    { key: "userServices", label: "Services utilisateurs", type: "refs", refTypes: ["actor"], kinds: ["Direction", "Équipe", "Service"], group: "Organisation" },
-    { key: "managedBy", label: "Gérée par", type: "select", options: ["DSI", "Service métier", "Prestataire", "Ne sait pas"], list: true, group: "Organisation" },
+    { key: "adoptedBy", label: "Mis en place par", type: "select", options: ["La DSI", "La direction elle-même", "Un prestataire", "Je ne sais pas"], group: "Organisation" },
+    { key: "managedBy", label: "Gérée au quotidien par", type: "select", options: ["DSI", "Service métier", "Prestataire", "Ne sait pas"], list: true, group: "Organisation" },
     { key: "funding", label: "Payée par", type: "select", options: ["Budget DSI", "Budget du service", "Carte bancaire", "Note de frais", "Refacturée groupe", "Gratuite", "Ne sait pas"], group: "Organisation" },
     { key: "contractEntity", label: "Société titulaire du contrat", type: "ref", refTypes: ["actor"], kinds: ["Société du groupe"], group: "Organisation" },
     { key: "userEntities", label: "Sociétés utilisatrices", type: "refs", refTypes: ["actor"], kinds: ["Société du groupe"], group: "Organisation" },
+    // ---- Coût estimé et engagement : saisis par la direction (visibles pour sa direction)
+    { key: "annualEstimate", label: "Coût annuel estimé", type: "money", group: "Coût" },
+    { key: "costKind", label: "Ce coût est", type: "select", options: ["Fixe", "Variable (au volume, au nombre de clients…)", "Gratuit", "Je ne sais pas"], group: "Coût" },
+    { key: "costNote", label: "Remarque sur le coût", type: "text", group: "Coût" },
+    { key: "commitment", label: "Engagement", type: "select", options: ["Sans engagement", "Engagé jusqu'à une date", "Engagement terminé (reconduction tacite)", "Je ne sais pas"], group: "Coût" },
+    { key: "contractEnd", label: "Fin de l'engagement", type: "date", group: "Coût" },
     // ---- Coût
-    { key: "costModel", label: "Modèle de coût", type: "select", options: ["Abonnement", "Licence achetée + maintenance", "Développement interne", "Gratuit"], group: "Coût" , dsiOnly: true },
-    { key: "subscriptionAnnual", label: "Abonnement annuel", type: "money", group: "Coût", showIf: { key: "costModel", in: ["Abonnement"] } , dsiOnly: true },
-    { key: "licensePurchase", label: "Prix d'achat des licences", type: "money", group: "Coût", showIf: { key: "costModel", in: ["Licence achetée + maintenance"] } , dsiOnly: true },
-    { key: "amortizationYears", label: "Amortissement (années)", type: "number", group: "Coût", showIf: { key: "costModel", in: ["Licence achetée + maintenance"] } , dsiOnly: true },
-    { key: "maintenanceAnnual", label: "Maintenance annuelle", type: "money", group: "Coût", showIf: { key: "costModel", in: ["Licence achetée + maintenance", "Développement interne"] } , dsiOnly: true },
-    { key: "otherAnnualCosts", label: "Autres coûts annuels", type: "money", group: "Coût", help: "Hébergement, prestations, options" , dsiOnly: true },
-    { key: "contractEnd", label: "Échéance du contrat", type: "date", group: "Coût" , dsiOnly: true },
-    { key: "noticeMonths", label: "Préavis (mois)", type: "number", group: "Coût" , dsiOnly: true },
-    { key: "tacitRenewal", label: "Reconduction tacite", type: "bool", group: "Coût" , dsiOnly: true },
+    { key: "costModel", label: "Modèle de coût", type: "select", options: ["Abonnement", "Licence achetée + maintenance", "Développement interne", "Gratuit"], group: "Coût détaillé (DSI)" , dsiOnly: true },
+    { key: "subscriptionAnnual", label: "Abonnement annuel", type: "money", group: "Coût détaillé (DSI)", showIf: { key: "costModel", in: ["Abonnement"] } , dsiOnly: true },
+    { key: "licensePurchase", label: "Prix d'achat des licences", type: "money", group: "Coût détaillé (DSI)", showIf: { key: "costModel", in: ["Licence achetée + maintenance"] } , dsiOnly: true },
+    { key: "amortizationYears", label: "Amortissement (années)", type: "number", group: "Coût détaillé (DSI)", showIf: { key: "costModel", in: ["Licence achetée + maintenance"] } , dsiOnly: true },
+    { key: "maintenanceAnnual", label: "Maintenance annuelle", type: "money", group: "Coût détaillé (DSI)", showIf: { key: "costModel", in: ["Licence achetée + maintenance", "Développement interne"] } , dsiOnly: true },
+    { key: "otherAnnualCosts", label: "Autres coûts annuels", type: "money", group: "Coût détaillé (DSI)", help: "Hébergement, prestations, options" , dsiOnly: true },
+    { key: "noticeMonths", label: "Préavis (mois)", type: "number", group: "Coût détaillé (DSI)" , dsiOnly: true },
+    { key: "tacitRenewal", label: "Reconduction tacite", type: "bool", group: "Coût détaillé (DSI)" , dsiOnly: true },
     // ---- Licences et utilisateurs
-    { key: "licensesTotal", label: "Licences achetées", type: "number", group: "Licences" },
-    { key: "licensesAdmin", label: "dont administrateurs", type: "number", group: "Licences" },
-    { key: "licensesUser", label: "dont utilisateurs", type: "number", group: "Licences" },
-    { key: "licensesReader", label: "dont lecteurs", type: "number", group: "Licences" },
-    { key: "realUsersAdmin", label: "Utilisateurs réels : admins", type: "number", group: "Licences" },
-    { key: "realUsersUser", label: "Utilisateurs réels : standard", type: "number", group: "Licences" },
-    { key: "realUsersReader", label: "Utilisateurs réels lecteurs", type: "number", group: "Licences" },
-    { key: "usersMeasuredAt", label: "Mesuré le", type: "date", group: "Licences" },
+    { key: "licensesTotal", label: "Licences achetées", type: "number", group: "Licences et utilisateurs" },
+    { key: "licensesAdmin", label: "dont administrateurs", type: "number", group: "Licences et utilisateurs" },
+    { key: "licensesUser", label: "dont utilisateurs", type: "number", group: "Licences et utilisateurs" },
+    { key: "licensesReader", label: "dont lecteurs", type: "number", group: "Licences et utilisateurs" },
+    { key: "realUsersAdmin", label: "Utilisateurs réels : admins", type: "number", group: "Licences et utilisateurs" },
+    { key: "realUsersUser", label: "Utilisateurs réels : standard", type: "number", group: "Licences et utilisateurs" },
+    { key: "realUsersReader", label: "Utilisateurs réels lecteurs", type: "number", group: "Licences et utilisateurs" },
+    { key: "usersMeasuredAt", label: "Mesuré le", type: "date", group: "Licences et utilisateurs" },
     // ---- Hébergement et PRA
-    { key: "hosting", label: "Hébergement", type: "select", options: ["On-premise", "SaaS", "Cloud IaaS", "Hybride", "Poste de travail / fichier"], list: true, group: "Hébergement & PRA" },
+    { key: "hosting", label: "Hébergement", type: "select", options: ["On-premise", "SaaS", "Cloud IaaS", "Hybride", "Poste de travail / fichier", "Je ne sais pas"], list: true, group: "Hébergement & PRA" },
+    { key: "hostedOn", label: "Serveurs ou VM qui l'hébergent", type: "refs", refTypes: ["infra"], group: "Hébergement & PRA" },
+    { key: "praExists", label: "Un plan de reprise (PRA) existe", type: "select", options: ["Oui", "Non", "Je ne sais pas"], group: "Hébergement & PRA" },
     { key: "hostProvider", label: "Hébergeur", type: "text", group: "Hébergement & PRA" },
     { key: "dataLocation", label: "Localisation des données", type: "select", options: ["France", "UE", "Hors UE", "Inconnue"], group: "Hébergement & PRA" },
     { key: "outageImpact", label: "Impact d'une coupure", type: "textarea", group: "Hébergement & PRA" },
@@ -119,13 +144,18 @@ export const FIELDS: Record<EntityType, FieldDef[]> = {
     { key: "backup", label: "Sauvegarde en place", type: "bool", group: "Hébergement & PRA" },
     { key: "lastPraTest", label: "Dernier test du PRA", type: "date", group: "Hébergement & PRA" },
     // ---- Dépendance : la criticité est la seule mesure de l'importance d'un outil
-    { key: "criticality", label: "Criticité", type: "select", options: CRITICALITY, list: true, group: "Dépendance" },
+    { key: "layer", label: "Place dans l'activité", type: "select", options: [...VALUE_LAYERS, "Je ne sais pas"], group: "Dépendance" },
+    { key: "criticality", label: "Criticité", type: "select", options: [...CRITICALITY, "Je ne sais pas"], list: true, group: "Dépendance" },
+    { key: "revenueImpact", label: "Chiffre d'affaires qui en dépend", type: "select", options: ["Aucun directement", "Moins de 1 M€ par an", "1 à 10 M€ par an", "Plus de 10 M€ par an", "Je ne sais pas"], group: "Dépendance" },
+    { key: "revenueNote", label: "Activité touchée si elle s'arrête", type: "text", group: "Dépendance" },
+    { key: "switchDelay", label: "Délai pour changer d'outil", type: "select", options: ["Moins d'un mois", "Quelques mois", "Plus d'un an", "Je ne sais pas"], group: "Dépendance" },
     { key: "degradedMode", label: "Mode dégradé possible", type: "textarea", group: "Dépendance" },
     { key: "regulatory", label: "Obligation réglementaire liée", type: "textarea", group: "Dépendance" },
     // ---- Marché
     { key: "vendorMonopoly", label: "Éditeur en monopole", type: "bool", group: "Marché" },
     { key: "vendorRisk", label: "Risque éditeur (pérennité)", type: "select", options: ["Faible", "Moyen", "Élevé"], group: "Marché" },
     { key: "alternatives", label: "Solutions de rechange", type: "alternatives", group: "Marché" },
+    { key: "noAlternativeKnown", label: "Je n'en connais pas : la DSI fera la veille", type: "bool", group: "Marché" },
     { key: "marketWatch", label: "Veille du marché", type: "textarea", group: "Marché", dsiOnly: true },
     // ---- Reprise
     { key: "takeover", label: "Reprise possible", type: "select", options: TAKEOVER, group: "Reprise" },
@@ -194,12 +224,15 @@ export const FIELDS: Record<EntityType, FieldDef[]> = {
     { key: "warrantyContract", label: "Contrat de garantie / support", type: "url", group: "Matériel et garantie", showIf: { key: "kind", in: RACK_KINDS } },
   ],
   data: [
-    { key: "category", label: "Catégorie", type: "select", options: ["Personnelle", "Sensible (art. 9 / bancaire)", "Financière", "Commerciale", "Technique", "Opérationnelle"], list: true, group: "Général" },
-    { key: "classification", label: "Classification", type: "select", options: ["Public", "Interne", "Confidentiel", "Restreint"], list: true, group: "Général" },
-    { key: "personal", label: "Donnée personnelle (RGPD)", type: "bool", list: true, group: "RGPD" },
-    { key: "format", label: "Format", type: "text", group: "Général" },
-    { key: "retention", label: "Durée de conservation", type: "text", group: "RGPD" },
-    { key: "treatment", label: "Traitement (registre)", type: "text", group: "RGPD" },
+    // Bases de données : trois questions (8 décembre) ; les anciens champs restent en base, masqués
+    { key: "dbType", label: "Type de base", type: "select", options: ["HFSQL (WinDev)", "SQL Server", "Oracle", "PostgreSQL", "MySQL / MariaDB", "DB2 (AS400)", "Access", "Autre", "Je ne sais pas"], list: true, group: "Général" },
+    { key: "usedBy", label: "Solutions qui l'utilisent", type: "refs", refTypes: ["application"], list: true, group: "Général" },
+    { key: "category", label: "Catégorie", type: "select", options: ["Personnelle", "Sensible (art. 9 / bancaire)", "Financière", "Commerciale", "Technique", "Opérationnelle"], group: "Général", hidden: true },
+    { key: "classification", label: "Classification", type: "select", options: ["Public", "Interne", "Confidentiel", "Restreint"], group: "Général", hidden: true },
+    { key: "personal", label: "Donnée personnelle (RGPD)", type: "bool", group: "RGPD", hidden: true },
+    { key: "format", label: "Format", type: "text", group: "Général", hidden: true },
+    { key: "retention", label: "Durée de conservation", type: "text", group: "RGPD", hidden: true },
+    { key: "treatment", label: "Traitement (registre)", type: "text", group: "RGPD", hidden: true },
   ],
   flow: [
     { key: "source", label: "Source", type: "ref", refTypes: ["application", "infra"], list: true, group: "Général" },
@@ -215,7 +248,8 @@ export const FIELDS: Record<EntityType, FieldDef[]> = {
     { key: "qualified", label: "Fiche qualifiée", type: "bool", group: "Général" },
   ],
   actor: [
-    { key: "kind", label: "Type", type: "select", options: ["Direction", "Équipe", "Service", "Personne", "Société du groupe"], list: true, group: "Général" },
+    { key: "kind", label: "Type", type: "select", options: ["Direction", "Département", "Personne", "Société du groupe", "Équipe", "Service"], list: true, group: "Général" },
+    { key: "company", label: "Société du groupe", type: "ref", refTypes: ["actor"], kinds: ["Société du groupe"], group: "Général", showIf: { key: "kind", in: ["Direction"] } },
     { key: "parent", label: "Rattachement", type: "ref", refTypes: ["actor"], list: true, group: "Général" },
     { key: "email", label: "E-mail", type: "text", group: "Contact" },
     { key: "phone", label: "Téléphone", type: "text", group: "Contact" },
@@ -302,7 +336,7 @@ export const FIELDS: Record<EntityType, FieldDef[]> = {
     { key: "startDate", label: "Date d'arrivée", type: "date", list: true, group: "Arrivée", required: true },
     { key: "profile", label: "Profil de poste", type: "ref", refTypes: ["profile"], list: true, group: "Arrivée", required: true },
     { key: "job", label: "Emploi (Silae)", type: "text", group: "Arrivée", showIf: { key: "origin", in: ["Import Silae"] } },
-    { key: "team", label: "Direction / équipe", type: "ref", refTypes: ["actor"], kinds: ["Direction", "Équipe", "Service"], group: "Arrivée" },
+    { key: "team", label: "Direction / département", type: "ref", refTypes: ["actor"], kinds: ["Direction", "Département", "Équipe", "Service"], group: "Arrivée" },
     { key: "site", label: "Site", type: "ref", refTypes: ["site"], group: "Arrivée" },
     { key: "manager", label: "Responsable (manager)", type: "text", group: "Arrivée" },
     { key: "origin", label: "Origine", type: "select", options: ["Saisie", "Import Silae"], group: "Arrivée", hidden: true },
@@ -327,8 +361,8 @@ export interface RelationMeta {
 export const RELATIONS: Record<RelationKind, RelationMeta> = {
   supports: { label: "supporte", inverse: "s'appuie sur", from: ["application"], to: ["process"] },
   hosted_on: { label: "hébergé sur", inverse: "héberge", from: ["application", "infra"], to: ["infra"] },
-  depends_on: { label: "dépend de", inverse: "utilisé par", from: ["application"], to: ["application", "infra"] },
-  uses_data: { label: "manipule", inverse: "manipulée par", from: ["application"], to: ["data"], roles: ["Producteur", "Consommateur", "Stockage"] },
+  depends_on: { label: "ne marche pas sans", inverse: "indispensable à", from: ["application"], to: ["application", "infra"], roles: ["Connexion technique (API, fichier, base)", "Saisie à la main", "Dépendance métier sans connexion"] },
+  uses_data: { label: "utilise la base", inverse: "utilisée par", from: ["application"], to: ["data"], roles: ["Producteur", "Consommateur", "Stockage"] },
   located_at: { label: "situé à", inverse: "accueille", from: ["infra"], to: ["site"] },
   responsible: {
     label: "intervient sur",
@@ -359,7 +393,7 @@ export function fieldsFor(type: EntityType, custom?: FieldDef[]): FieldDef[] {
   DEVICE_KINDS.splice(0, DEVICE_KINDS.length, ...kinds);
   return [
     ...FIELDS[type].map((d) => ({ ...d, ...(d.options === DEVICE_KINDS ? { options: kinds } : {}), help: helpFor(type, d.key) || d.help })),
-    ...(custom || []).map((c) => ({ ...c, custom: true })),
+    ...(custom || []).map((c) => ({ ...c, custom: true, dsiOnly: c.dsiOnly || c.visibility === "dsi" })),
   ];
 }
 
@@ -369,4 +403,6 @@ export function riskScore(f: Record<string, any>): number {
 
 /** Champ affiché pour cette fiche : conditions sur un autre champ, et questions propres au type de matériel */
 export const fieldVisible = (d: FieldDef, f: Record<string, any>) =>
-  !d.hidden && (!d.showIf || d.showIf.in.includes(f[d.showIf.key])) && (!d.qsets || d.qsets.includes(questionsOf(f.kind)));
+  !d.hidden &&
+  (!d.showIf || (Array.isArray(f[d.showIf.key]) ? f[d.showIf.key].some((x: string) => d.showIf!.in.includes(x)) : d.showIf.in.includes(f[d.showIf.key]))) &&
+  (!d.qsets || d.qsets.includes(questionsOf(f.kind)));

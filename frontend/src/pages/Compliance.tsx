@@ -10,6 +10,8 @@ export const ST_COLOR: Record<string, string> = { Conforme: "#018752", Partiel: 
 export default function Compliance() {
   const db = useStore((s) => s.db);
   const set = useStore((s) => s.setAssessment);
+  /** Les évaluations sont tenues par la DSI ; les autres les consultent */
+  const canAssess = useStore((s) => s.isDsi)();
   const [fw, setFw] = useState(db.frameworks[0]?.id);
   const [open, setOpen] = useState<string | null>(db.requirements.some((r) => r.id === "req-nis2-j") ? "req-nis2-j" : null);
   const [adding, setAdding] = useState(false);
@@ -65,7 +67,7 @@ export default function Compliance() {
               </option>
             ))}
           </select>
-          {db.frameworks.find((f) => f.id === fw)?.editable && (
+          {canAssess && db.frameworks.find((f) => f.id === fw)?.editable && (
             <Btn icon="Plus" onClick={() => setAdding(true)}>
               Exigence
             </Btn>
@@ -127,14 +129,14 @@ export default function Compliance() {
                               <div className="muted small">{TYPES[o.type].label}</div>
                             </td>
                             <td>
-                              <select value={a?.status || "Non évalué"} style={{ color: ST_COLOR[a?.status || "Non évalué"] === "#cbd5e1" ? "#64748b" : ST_COLOR[a?.status || "Non évalué"], fontWeight: 600 }} onChange={(e) => set({ requirementId: s.r.id, entityId: o.id, status: e.target.value as ComplianceStatus, evidence: a?.evidence })}>
+                              <select disabled={!canAssess} value={a?.status || "Non évalué"} style={{ color: ST_COLOR[a?.status || "Non évalué"] === "#cbd5e1" ? "#64748b" : ST_COLOR[a?.status || "Non évalué"], fontWeight: 600 }} onChange={(e) => set({ requirementId: s.r.id, entityId: o.id, status: e.target.value as ComplianceStatus, evidence: a?.evidence })}>
                                 {ST.map((x) => (
                                   <option key={x}>{x}</option>
                                 ))}
                               </select>
                             </td>
                             <td>
-                              <input key={a?.evidence} defaultValue={a?.evidence || ""} placeholder="Lien vers la preuve, rapport, ticket…" onBlur={(e) => e.target.value !== (a?.evidence || "") && set({ requirementId: s.r.id, entityId: o.id, status: a?.status || "Non évalué", evidence: e.target.value })} />
+                              <input key={a?.evidence} readOnly={!canAssess} defaultValue={a?.evidence || ""} placeholder="Lien vers la preuve, rapport, ticket…" onBlur={(e) => e.target.value !== (a?.evidence || "") && set({ requirementId: s.r.id, entityId: o.id, status: a?.status || "Non évalué", evidence: e.target.value })} />
                             </td>
                             <td className="muted small">{a?.assessedAt ? `${new Date(a.assessedAt).toLocaleDateString("fr-FR")} · ${a.assessedBy}` : "—"}</td>
                           </tr>

@@ -6,10 +6,14 @@ import { Badge, Bar, Btn, Empty, Icon, Modal, fmtValue, openEntity } from "../ui
 import { go } from "../ui/nav";
 import { appCompleteness } from "./Dashboard";
 import { parseCSV } from "../model/discovery";
-import { euro, isPending, monthlyCost, needsReview, solutionDirections } from "../model/solution";
-import { directions } from "../model/usage";
+import { essentials, euro, isPending, monthlyCost, needsReview, solutionDirections, solutionInUnit } from "../model/solution";
+import { BulkDeclare } from "../ui/BulkDeclare";
+import { MoreMenu } from "../ui/MoreMenu";
+import { openInventory } from "../ui/Inventory";
+import { orgUnits } from "../model/usage";
 
-const ORDER: EntityType[] = ["application", "process", "infra", "data", "flow", "actor", "site", "vendor"];
+// Processus et flux ne sont plus gérés (8 décembre)
+const ORDER: EntityType[] = ["application", "infra", "data", "actor", "site", "vendor"];
 
 export default function Referential({ params }: { params: Record<string, string> }) {
   const db = useStore((s) => s.db);
@@ -22,11 +26,15 @@ export default function Referential({ params }: { params: Record<string, string>
   const type = (order.includes(params.type as EntityType) ? params.type : "application") as EntityType;
   const [q, setQ] = useState("");
   const [dir, setDir] = useState(params.dir || "");
-  const dirs = useMemo(() => directions(db), [db]);
+  // Filtre par direction ou par département (points 1 et 2), et par société du groupe (point 39)
+  const dirs = useMemo(() => orgUnits(db), [db]);
+  const [company, setCompany] = useState(params.societe || "");
+  const companies = useMemo(() => Object.values(db.entities).filter((e) => e.type === "actor" && e.f.kind === "Société du groupe").sort((a, b) => a.name.localeCompare(b.name, "fr")), [db]);
   const username = useStore((s) => s.username)();
   const questions = type === "application" ? byType(db, "application").filter((e) => e.f.review === "Question" && e.f.reviewBy === username) : [];
   const [filters, setFilters] = useState<Record<string, string>>({});
   const [importOpen, setImportOpen] = useState(false);
+  const [bulk, setBulk] = useState(false);
   const defs = fieldsFor(type, db.customFields[type]);
   const cols = defs.filter((d) => d.list);
   const filterable = defs.filter((d) => d.list && (d.type === "select" || d.type === "multiselect") && d.options?.length);
@@ -35,9 +43,10 @@ export default function Referential({ params }: { params: Record<string, string>
     const n = q.toLowerCase();
     let list = byType(db, type).filter(
       (e) =>
-        (!n || e.name.toLowerCase().includes(n) || (e.code || "").toLowerCase().includes(n) || (e.f.hostname || "").toLowerCase().includes(n) || (e.f.technology || "").toLowerCase().includes(n)) &&
+        (!n || e.name.toLowerCase().includes(n) || String(e.f.otherNames || "").toLowerCase().includes(n) || String(e.f.editor || "").toLowerCase().includes(n) || (e.code || "").toLowerCase().includes(n) || (e.f.hostname || "").toLowerCase().includes(n) || (e.f.technology || "").toLowerCase().includes(n)) &&
         Object.entries(filters).every(([k, v]) => !v || (Array.isArray(e.f[k]) ? e.f[k].includes(v) : e.f[k] === v)) &&
-        (type !== "application" || !dir || (dir === "__none" ? !solutionDirections(db, e).length : solutionDirections(db, e).includes(dir)))
+        (type !== "application" || !dir || (dir === "__none" ? !solutionDirections(db, e).length && !e.f.allCompany : solutionInUnit(db, e, dir))) &&
+        (type !== "application" || !company || e.f.contractEntity === company || (e.f.userEntities || []).includes(company))
     );
     if (type === "process" || type === "actor") {
       // ordre hiérarchique
@@ -51,7 +60,7 @@ export default function Referential({ params }: { params: Record<string, string>
       return out;
     }
     return list.map((e) => ({ ...e, depth: 0 }));
-  }, [db, type, q, filters, dir]);
+  }, [db, type, q, filters, dir, company]);
 
   const linkCount = (id: string) => db.relations.filter((r) => r.from === id || r.to === id).length;
 
@@ -89,9 +98,19 @@ export default function Referential({ params }: { params: Record<string, string>
           <Btn icon="Download" onClick={exportCSV}>
             Exporter
           </Btn>
+          {type === "application" && !declarant && (
+            <Btn icon="FileDown" title="Pour l'audit : en service par direction, arrivées et arrêts de l'année ; à imprimer ou enregistrer en PDF" onClick={() => openInventory(db, new Date().getFullYear()) || useStore.getState().notify("Autorisez l'ouverture de fenêtres pour ce site", "warn")}>
+              Inventaire de l'année
+            </Btn>
+          )}
+          {canWrite(type) && type === "application" && (
+            <Btn icon="ListPlus" title="Coller une liste de noms d'outils : une fiche par ligne" onClick={() => setBulk(true)}>
+              Déclarer en liste
+            </Btn>
+          )}
           {canWrite(type) && (
             <Btn kind="primary" icon="Plus" onClick={() => (window as any).__create(type)}>
-              {type === "application" && role() === "declarant" ? "Déclarer une solution" : TYPES[type].label}
+              {type === "application" ? "Ajouter une solution" : TYPES[type].label}
             </Btn>
           )}
         </div>
@@ -127,10 +146,21 @@ export default function Referential({ params }: { params: Record<string, string>
             <option value="">Direction : toutes</option>
             {dirs.map((d) => (
               <option key={d.id} value={d.id}>
+                {d.depth ? "\u00a0\u00a0\u00a0\u00a0" : ""}
                 {d.name}
               </option>
             ))}
             <option value="__none">Sans direction renseignée</option>
+          </select>
+        )}
+        {type === "application" && companies.length > 0 && (
+          <select value={company} onChange={(e) => setCompany(e.target.value)} title="Société du groupe titulaire du contrat ou utilisatrice">
+            <option value="">Société : toutes</option>
+            {companies.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
           </select>
         )}
         {filterable.map((d) => (
@@ -158,8 +188,9 @@ export default function Referential({ params }: { params: Record<string, string>
                   <th key={c.key}>{c.label}</th>
                 ))}
                 {type === "application" && !declarant && <th style={{ width: 100 }}>Coût / mois</th>}
-                {type === "application" && <th style={{ width: 120 }}>Complétude</th>}
+                {type === "application" && <th style={{ width: 120 }}>{declarant ? "L'essentiel" : "Complétude"}</th>}
                 <th style={{ width: 60 }}>Liens</th>
+                <th aria-label="Actions" />
               </tr>
             </thead>
             <tbody>
@@ -186,7 +217,11 @@ export default function Referential({ params }: { params: Record<string, string>
                       <td key={c.key}>{fmtValue(c, e.f[c.key], db)}</td>
                     ))}
                     {type === "application" && !declarant && <td className="num">{monthlyCost(e.f) > 0 ? euro(monthlyCost(e.f)) : <span className="muted">—</span>}</td>}
-                    {comp && (
+                    {comp && declarant && (() => {
+                      const es = essentials(e.f, e.name);
+                      return <td title={es.ok ? "Identification, coût et solution de rechange renseignés" : "Il manque : " + es.missing.join(", ")}>{es.ok ? <Badge color="#018752">complété</Badge> : <span className="small muted">manque {es.missing.length}</span>}</td>;
+                    })()}
+                    {comp && !declarant && (
                       <td title={comp.missing.length ? "Manque : " + comp.missing.join(", ") : "Fiche complète"}>
                         <div className="row gap-s">
                           <Bar value={comp.score} color={comp.score >= 80 ? "#018752" : comp.score >= 50 ? "#d97706" : "#EF3125"} />
@@ -195,6 +230,9 @@ export default function Referential({ params }: { params: Record<string, string>
                       </td>
                     )}
                     <td className="muted">{linkCount(e.id)}</td>
+                    <td style={{ width: 40 }}>
+                      <MoreMenu e={e} small />
+                    </td>
                   </tr>
                 );
               })}
@@ -203,6 +241,7 @@ export default function Referential({ params }: { params: Record<string, string>
         )}
       </div>
       {importOpen && <ImportModal type={type} onClose={() => setImportOpen(false)} />}
+      {bulk && <BulkDeclare onClose={() => setBulk(false)} />}
     </div>
   );
 }

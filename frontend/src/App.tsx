@@ -12,6 +12,7 @@ import { DEMO, ROLE_LABEL, api } from "./api";
 import Dashboard from "./pages/Dashboard";
 import Referential from "./pages/Referential";
 import MapExplorer from "./pages/MapExplorer";
+import DirectionMap from "./pages/DirectionMap";
 import Compliance from "./pages/Compliance";
 import Risks from "./pages/Risks";
 import Vendors from "./pages/Vendors";
@@ -37,14 +38,15 @@ const ADMIN: Role[] = ["superadmin", "admin"];
 const NAV: { id: Page; label: string; icon: string; section?: string; roles?: Role[]; scope?: ScopeKey }[] = [
   { id: "accueil", label: "Tableau de bord", icon: "LayoutDashboard", scope: "solutions" },
   { id: "referentiel", label: "Référentiel SI", icon: "Library", section: "Cartographier", scope: "solutions" },
-  { id: "usages", label: "Qui utilise quoi ?", icon: "Grid3x3", scope: "cartographie" },
+  { id: "usages", label: "Qui utilise quoi ?", icon: "Grid3x3", scope: "usages" },
   { id: "carto", label: "Cartographie", icon: "Network", scope: "cartographie" },
-  { id: "studio", label: "Studio de schémas", icon: "PenTool", scope: "cartographie" },
+  { id: "direction", label: "Carte d'une direction", icon: "LayoutGrid", scope: "cartographie" },
+  { id: "studio", label: "Studio de schémas", icon: "PenTool", scope: "studio" },
   { id: "decouverte", label: "Découverte", icon: "Radar", roles: DSI },
-  { id: "couts", label: "Coûts & dépendances", icon: "Coins", section: "Piloter", roles: PILOT },
-  { id: "conformite", label: "Conformité NIS 2", icon: "ShieldCheck", roles: PILOT },
-  { id: "risques", label: "Risques", icon: "ShieldAlert", roles: PILOT },
-  { id: "fournisseurs", label: "Fournisseurs", icon: "Handshake", roles: PILOT },
+  { id: "couts", label: "Coûts & dépendances", icon: "Coins", section: "Piloter", roles: PILOT, scope: "couts" },
+  { id: "conformite", label: "Conformité NIS 2", icon: "ShieldCheck", roles: PILOT, scope: "conformite" },
+  { id: "risques", label: "Risques", icon: "ShieldAlert", roles: PILOT, scope: "risques" },
+  { id: "fournisseurs", label: "Fournisseurs", icon: "Handshake", roles: PILOT, scope: "fournisseurs" },
   { id: "capacite", label: "Capacité des serveurs", icon: "Server", section: "Infrastructure", roles: DSI, scope: "infra" },
   { id: "parc", label: "Parc & PRA", icon: "Laptop", roles: DSI, scope: "parc" },
   { id: "arrivees", label: "Arrivées", icon: "UserPlus", roles: DSI, scope: "arrivees" },
@@ -132,6 +134,9 @@ export default function App() {
     case "carto":
       page = <MapExplorer params={route.params} onOpen={setOpenId} />;
       break;
+    case "direction":
+      page = <DirectionMap params={route.params} onOpen={setOpenId} />;
+      break;
     case "studio":
       page = (
         <Suspense fallback={<div className="loading">Chargement du Studio…</div>}>
@@ -167,7 +172,7 @@ export default function App() {
       page = <Journal />;
       break;
     case "parametres":
-      page = <Settings />;
+      page = <Settings params={route.params} />;
       break;
     default:
       page = role === "declarant" ? <DeclarantHome /> : <Dashboard />;
@@ -245,7 +250,7 @@ function NewMenu({ onPick }: { onPick: (t: EntityType) => void }) {
       </button>
       {open && (
         <div className="menu" onMouseLeave={() => setOpen(false)}>
-          {(["application", "process", "infra", "data", "flow", "actor", "site", "vendor", "risk", "device", "profile", "arrival"] as EntityType[]).filter((t) => canWrite(t)).map((t) => (
+          {(["application", "infra", "data", "actor", "site", "vendor", "risk", "device", "profile", "arrival"] as EntityType[]).filter((t) => canWrite(t)).map((t) => (
             <button key={t} onClick={() => (onPick(t), setOpen(false))}>
               <Icon name={TYPES[t].icon} size={15} style={{ color: TYPES[t].color }} />
               {TYPES[t].label}

@@ -4,7 +4,7 @@
 // cartes carburant, dépôts, filiale Espagne). Aucune donnée réelle.
 // =====================================================================
 import type { DB, Entity, EntityType, Relation, RelationKind, DiscoveryItem, Assessment } from "./types";
-import { orgEntities, dirId, teamId, companyId } from "./org";
+import { orgEntities, dirId, teamId, companyId, applyOrgRef } from "./org";
 
 const NOW = "2026-11-20T09:00:00.000Z";
 const entities: Record<string, Entity> = {};
@@ -90,7 +90,7 @@ app("app-iam", "Active Directory / Entra ID", { criticality: "Vitale", domain: "
 app("app-m365", "Microsoft 365", { criticality: "Élevée", domain: "Socle IT", hosting: "SaaS", technology: "Exchange, Teams, SharePoint", users: 900, auth: "SSO Entra ID", mfa: true, d: DIC4(3), i: DIC4(3), c: DIC4(3), rto: 24, rpo: 4, nis2: true }, "M365");
 app("app-rgpd", "Registre RGPD (outil interne)", { criticality: "Faible", domain: "Sécurité", hosting: "On-premise", technology: "Outil interne", users: 3, auth: "Active Directory (LDAP)", mfa: false, rto: 168, rpo: 48, nis2: false }, "RGPD");
 app("app-darktrace", "Détection réseau (NDR)", { criticality: "Élevée", domain: "Sécurité", hosting: "Hybride", technology: "Darktrace", users: 4, auth: "SSO Entra ID", mfa: true, rto: 24, rpo: 24, nis2: true }, "NDR");
-app("app-factx", "Facturation électronique (PDP)", { criticality: "Élevée", domain: "Finance", hosting: "SaaS", technology: "Plateforme de dématérialisation partenaire", users: 15, auth: "SSO Entra ID", mfa: true, rto: 24, rpo: 4, nis2: true, status: "En développement", goLive: "2026-09-01" }, "PDP");
+app("app-factx", "Facturation électronique (PDP)", { criticality: "Élevée", domain: "Finance", hosting: "SaaS", technology: "Plateforme de dématérialisation partenaire", users: 15, auth: "SSO Entra ID", mfa: true, rto: 24, rpo: 4, nis2: true, status: "En projet", goLive: "2026-09-01" }, "PDP");
 app("app-ndf", "Notes de frais", { criticality: "Faible", domain: "Finance", hosting: "SaaS", users: 300, auth: "SSO Entra ID", mfa: true, rto: 168, nis2: false }, "NDF");
 app("app-old-jaugeage", "Suivi jaugeage v1 (legacy)", { criticality: "Moyenne", domain: "Réseau stations", hosting: "On-premise", technology: "Java / Tomcat 7", users: 2, auth: "Comptes locaux", mfa: false, status: "Dépréciée", decommission: "2026-12-31", nis2: false }, "JAUGE1");
 function DIC4(n: number) { return ["1 - Faible", "2 - Moyen", "3 - Fort", "4 - Très fort"][n - 1]; }
@@ -307,10 +307,13 @@ const discovery: DiscoveryItem[] = [
 ];
 
 export function buildSeed(): DB {
+  const rels = structuredClone(relations);
+  const ents = structuredClone(entities);
+  applyOrgRef(ents, rels);
   return {
     version: 4,
-    entities: structuredClone(entities),
-    relations: structuredClone(relations),
+    entities: ents,
+    relations: rels,
     frameworks: [
       { id: "fw-nis2", name: "NIS 2 – Article 21 (mesures de gestion des risques)", version: "Directive (UE) 2022/2555", editable: false },
       { id: "fw-int", name: "Référentiel interne (exemple)", version: "v1", editable: true },

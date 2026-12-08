@@ -80,3 +80,14 @@ export function indirectReason(db: DB, s: string, via: string): string {
   }
   return `Si « ${db.entities[s]?.name} » s'arrête : ${chain.join(" → ")} ${chain.length > 1 ? "sont touchés" : "est touché"}.`;
 }
+
+/** Directions puis leurs départements, pour les listes de choix (rattachement, direction utilisatrice). */
+export function orgUnits(db: DB): { id: string; name: string; depth: number }[] {
+  const out: { id: string; name: string; depth: number }[] = [];
+  const kids = Object.values(db.entities).filter((e) => e.type === "actor" && (e.f.kind === "Équipe" || e.f.kind === "Département") && e.f.parent && !e.f.archived);
+  for (const d of directions(db).filter((x) => !x.f.archived)) {
+    out.push({ id: d.id, name: d.name, depth: 0 });
+    for (const k of kids.filter((x) => x.f.parent === d.id).sort((a, b) => a.name.localeCompare(b.name))) out.push({ id: k.id, name: k.name, depth: 1 });
+  }
+  return out;
+}

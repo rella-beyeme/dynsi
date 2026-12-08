@@ -62,7 +62,14 @@ export function allEdges(db: DB): GEdge[] {
       if (e.f.parentSolution && db.entities[e.f.parentSolution]) out.push({ id: `sp-${e.id}`, from: e.id, to: e.f.parentSolution, kind: "parent", label: "module de", dashed: true });
       if (e.f.ownerService && db.entities[e.f.ownerService]) out.push({ id: `ow-${e.id}`, from: e.f.ownerService, to: e.id, kind: "owner", label: "propriétaire", dashed: true });
       for (const u of e.f.userServices || []) if (u !== e.f.ownerService && db.entities[u]) out.push({ id: `us-${e.id}-${u}`, from: u, to: e.id, kind: "user", label: "utilise", dashed: true });
+      // « Serveurs ou VM qui l'hébergent », saisis dans la fiche (sans doublon avec un lien existant)
+      for (const h of e.f.hostedOn || [])
+        if (db.entities[h] && !db.relations.some((r) => r.kind === "hosted_on" && r.from === e.id && r.to === h)) out.push({ id: `ho-${e.id}-${h}`, from: e.id, to: h, kind: "hosted_on", label: "hébergée sur" });
     }
+    // Base de données : solutions qui l'utilisent, saisies dans la fiche de la base
+    if (e.type === "data")
+      for (const a of e.f.usedBy || [])
+        if (db.entities[a] && !db.relations.some((r) => r.kind === "uses_data" && r.from === a && r.to === e.id)) out.push({ id: `ub-${e.id}-${a}`, from: a, to: e.id, kind: "uses_data", label: "utilise la base" });
     if (e.type === "risk") for (const t of e.f.targets || []) if (db.entities[t]) out.push({ id: `r-${e.id}-${t}`, from: e.id, to: t, kind: "risk", label: "menace", dashed: true });
   }
   return out;
@@ -90,6 +97,8 @@ export function needsEdges(db: DB): [string, string, string][] {
     }
     if (e.type === "process" && e.f.parent) out.push([e.f.parent, e.id, "inclut l'activité"]);
     if (e.type === "application" && e.f.parentSolution) out.push([e.id, e.f.parentSolution, "module de"]);
+    if (e.type === "application") for (const h of e.f.hostedOn || []) if (db.entities[h]) out.push([e.id, h, "hébergée sur"]);
+    if (e.type === "data") for (const a of e.f.usedBy || []) if (db.entities[a]) out.push([a, e.id, "utilise la base"]);
   }
   return out;
 }

@@ -58,6 +58,7 @@ export const config = {
       infra: list(env.ENTRA_PRESET_INFRA || "DynMapSI.Infra"),
       dev: list(env.ENTRA_PRESET_DEV || "DynMapSI.Dev"),
       support: list(env.ENTRA_PRESET_SUPPORT || "DynMapSI.Support"),
+      manager: list(env.ENTRA_PRESET_MANAGER || "DynMapSI.Manager"),
     },
   },
   ldap: {
@@ -82,6 +83,7 @@ export const config = {
       infra: list(env.LDAP_GROUP_INFRA),
       dev: list(env.LDAP_GROUP_DEV),
       support: list(env.LDAP_GROUP_SUPPORT),
+      manager: list(env.LDAP_GROUP_MANAGER),
     },
   },
   connectors: {

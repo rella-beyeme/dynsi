@@ -18,8 +18,9 @@ export const TYPE_MAP: Record<string, string> = {
   IA: "Assistant IA",
   "Matériel métier": "Équipement avec son logiciel",
   "Service managé": "Service géré par un prestataire",
-  "Plateforme / middleware": "Brique technique (DSI)",
+  "Plateforme / middleware": "Brique technique ou traitement automatique",
   Autre: "Je ne sais pas",
+  "Brique technique (DSI)": "Brique technique ou traitement automatique",
   "No-code": "Application en ligne d'un fournisseur",
 };
 const DEP_TO_CRIT: Record<string, string> = { Forte: "Élevée", Moyenne: "Moyenne", Faible: "Faible" };
@@ -33,6 +34,7 @@ export function migrateSolution(f: Record<string, any>, description?: string): R
   // Une solution peut avoir plusieurs types : toujours une liste
   const types: string[] = Array.isArray(o.solutionType) ? o.solutionType : o.solutionType ? [o.solutionType] : [];
   if (types.length) o.solutionType = [...new Set(types.map((t) => TYPE_MAP[t] || t))];
+  if (o.status === "En étude" || o.status === "En développement") o.status = "En projet";
   if (!o.criticality && DEP_TO_CRIT[o.dependency]) o.criticality = DEP_TO_CRIT[o.dependency];
   let alts = Array.isArray(o.alternatives) ? o.alternatives : [];
   alts = alts.filter((a: any) => a && a.status !== "Écartée").map((a: any) => (a.status && ALT_MAP[a.status] ? { ...a, status: ALT_MAP[a.status] } : a));

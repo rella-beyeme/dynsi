@@ -7,7 +7,7 @@ import { tx } from "../db.js";
 import { cleanFields } from "./data.js";
 import { cleanScopes, effectiveScopes } from "../scopes.js";
 
-const SCOPE_FR = { solutions: "Solutions", cartographie: "Cartographie", flux: "Flux et interfaces", infra: "Infrastructure", parc: "Parc & PRA", arrivees: "Arrivées" };
+const SCOPE_FR = { solutions: "Référentiel SI", flux: "Bases de données", usages: "Qui utilise quoi ?", cartographie: "Cartographie", studio: "Studio de schémas", couts: "Coûts & dépendances", conformite: "Conformité NIS 2", risques: "Risques", fournisseurs: "Fournisseurs", infra: "Capacité des serveurs", parc: "Parc & PRA", arrivees: "Arrivées", pilotage: "Pilotage" };
 const scopesText = (s) => Object.entries(s || {}).map(([k, v]) => `${SCOPE_FR[k] || k} (${v === "write" ? "modification" : "consultation"})`).join(", ") || "aucun";
 
 const ACTION_FR = { login: "connexion", logout: "déconnexion", login_failed: "échec de connexion", login_refused: "connexion refusée", password_changed: "mot de passe changé", password_failed: "échec changement de mot de passe", account_created: "compte créé", password_reset: "mot de passe réinitialisé" };
@@ -17,10 +17,19 @@ const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).cat
 
 adminRouter.get("/users", wrap(async (req, res) => {
   const rows = (await q(`SELECT id, username, auth_source, display_name, email, role, role_locked, active, last_login_at, created_at,
-      must_change_password, is_test, (locked_until IS NOT NULL AND locked_until > now()) AS locked, scopes, scopes_groups, access_request
+      must_change_password, is_test, (locked_until IS NOT NULL AND locked_until > now()) AS locked, scopes, scopes_groups, access_request, org_unit
     FROM app_user ORDER BY active DESC, display_name`)).rows;
   res.json(rows.map((r) => ({ ...r, effective_scopes: r.role === "declarant" ? effectiveScopes(r) : undefined })));
 }));
+
+/** Rattachement valide : une direction ou un département existant de l'organigramme, sinon rien */
+async function orgUnit(v) {
+  const id = String(v || "").trim();
+  if (!id) return null;
+  const r = (await q("SELECT id FROM entity WHERE id=$1 AND type='actor' AND fields->>'kind' IN ('Direction','Équipe','Département')", [id])).rows[0];
+  if (!r) throw Object.assign(new Error("Direction ou département inconnu"), { status: 400 });
+  return r.id;
+}
 
 /** Seul un super administrateur gère les comptes administrateurs et super administrateurs. */
 const canManage = (me, targetRole, newRole) =>
@@ -71,10 +80,14 @@ adminRouter.patch("/users/:id", wrap(async (req, res) => {
   const active = typeof b.active === "boolean" ? b.active : before.active;
   // Périmètres cochés à la main (déclarants) : gardés d'une connexion à l'autre
   const scopes = b.scopes !== undefined ? cleanScopes(b.scopes) : before.scopes || {};
+  // Rattachement : une direction ou un département de l'organigramme
+  const org = b.org_unit !== undefined ? await orgUnit(b.org_unit) : before.org_unit;
   // Un rôle donné à un invité clôt sa demande d'accès
-  const u = (await q("UPDATE app_user SET role=$2, role_locked=$3, active=$4, scopes=$5, access_request = CASE WHEN $2 = 'guest' THEN access_request ELSE NULL END WHERE id=$1 RETURNING *", [id, role, locked, active, scopes])).rows[0];
+  const u = (await q("UPDATE app_user SET role=$2, role_locked=$3, active=$4, scopes=$5, org_unit=$6, access_request = CASE WHEN $2 = 'guest' THEN access_request ELSE NULL END WHERE id=$1 RETURNING *", [id, role, locked, active, scopes, org])).rows[0];
   if (!active) await q(`DELETE FROM "session" WHERE sess->'user'->>'id' = $1`, [String(id)]);
-  const scopeChange = JSON.stringify(before.scopes || {}) !== JSON.stringify(scopes) ? `, périmètres : ${scopesText(before.scopes)} → ${scopesText(scopes)}` : "";
+  const scopeChange =
+    (JSON.stringify(before.scopes || {}) !== JSON.stringify(scopes) ? `, périmètres : ${scopesText(before.scopes)} → ${scopesText(scopes)}` : "") +
+    ((before.org_unit || null) !== (org || null) ? `, rattachement : ${before.org_unit || "aucun"} → ${org || "aucun"}` : "");
   await audit(req, "droits", "app_user", id, { text: `rôle ${before.role}→${role}, figé ${locked}, actif ${active}${scopeChange}`, before: { role: before.role, role_locked: before.role_locked, active: before.active, scopes: before.scopes } }, u.display_name || u.username);
   res.json({ ...u, effective_scopes: u.role === "declarant" ? effectiveScopes(u) : undefined });
 }));
@@ -99,6 +112,7 @@ adminRouter.post("/invites", wrap(async (req, res) => {
   if (!canManage(me, null, role)) return res.status(403).json({ error: "Seul un super administrateur peut préparer un accès administrateur" });
   const scopes = role === "declarant" ? cleanScopes(b.scopes) : {};
   const note = String(b.note || "").trim().slice(0, 300) || null;
+  const org = await orgUnit(b.org_unit);
   const raw = Array.isArray(b.emails) ? b.emails : String(b.emails || b.email || "").split(/[\s,;]+/);
   const emails = [...new Set(raw.map((x) => String(x).trim().toLowerCase().replace(/^<|>$/g, "")).filter(Boolean))].slice(0, 300);
   if (!emails.length) return res.status(400).json({ error: "Indiquez au moins une adresse e-mail" });
@@ -118,17 +132,17 @@ adminRouter.post("/invites", wrap(async (req, res) => {
           out.refused.push(email);
           continue;
         }
-        await q("UPDATE app_user SET role=$2, role_locked=true, scopes=$3, access_request=NULL WHERE id=$1", [u.id, role, scopes]);
+        await q("UPDATE app_user SET role=$2, role_locked=true, scopes=$3, org_unit=COALESCE($4, org_unit), access_request=NULL WHERE id=$1", [u.id, role, scopes, org]);
         await audit(req, "droits", "app_user", u.id, { text: `Accès fixé par adresse e-mail : ${detail}`, before: { role: u.role, scopes: u.scopes } }, u.display_name || u.username);
         out.applied.push(email);
       }
       continue;
     }
     const r = (await q(
-      `INSERT INTO user_invite (email, display_name, role, scopes, note, created_by) VALUES ($1,$2,$3,$4,$5,$6)
-       ON CONFLICT (email) WHERE used_at IS NULL DO UPDATE SET display_name=COALESCE(EXCLUDED.display_name, user_invite.display_name), role=EXCLUDED.role, scopes=EXCLUDED.scopes, note=EXCLUDED.note, created_by=EXCLUDED.created_by, created_at=now()
+      `INSERT INTO user_invite (email, display_name, role, scopes, note, created_by, org_unit) VALUES ($1,$2,$3,$4,$5,$6,$7)
+       ON CONFLICT (email) WHERE used_at IS NULL DO UPDATE SET display_name=COALESCE(EXCLUDED.display_name, user_invite.display_name), role=EXCLUDED.role, scopes=EXCLUDED.scopes, note=EXCLUDED.note, created_by=EXCLUDED.created_by, org_unit=EXCLUDED.org_unit, created_at=now()
        RETURNING id`,
-      [email, name, role, scopes, note, me.username]
+      [email, name, role, scopes, note, me.username, org]
     )).rows[0];
     await audit(req, "accès préparé", "user_invite", r.id, { text: `${detail}${note ? ` · ${note}` : ""}` }, email);
     out.prepared.push(email);

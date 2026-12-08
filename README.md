@@ -92,7 +92,7 @@ nano .env                 # PUBLIC_URL + Entra ID et/ou Active Directory
 ./scripts/install.sh      # 2e passage : contrôle la configuration, construit et démarre
 ```
 
-**Premier administrateur** : la première personne qui se connecte devient administratrice si aucun admin n'existe encore. Ensuite, les rôles viennent des groupes ; un admin peut figer un rôle à la main dans *Paramètres → Utilisateurs & droits*.
+**Premier administrateur** : la première personne qui se connecte devient administratrice si aucun admin n'existe encore. Ensuite, les rôles viennent des groupes ; un admin peut figer un rôle à la main dans *Paramètres → Utilisateurs*.
 
 **Contenu au premier démarrage** : référentiels (NIS 2 article 21, référentiel interne d'exemple), organigramme et sociétés du groupe, référentiel de départ (outils déjà cités, tous « À valider »). `SEED_DEMO=true` charge à la place un jeu **fictif** complet, à réserver à un environnement de test.
 
@@ -114,7 +114,7 @@ La connexion utilise le flux *authorization code* avec PKCE, contrôle de `state
 3. **LDAPS (636)** avec le certificat de l'AC interne dans `certs/`. Ne désactivez `LDAP_TLS_VERIFY` que pour un test ponctuel.
 4. Les utilisateurs saisissent `identifiant`, `DYNEFF\identifiant` ou `identifiant@dyneff.local`. Un compte AD désactivé est refusé.
 
-Une personne qui se connecte par Microsoft puis par l'AD apparaît sur deux lignes dans *Utilisateurs & droits* (une par source) ; ses droits viennent des groupes dans les deux cas.
+Une personne qui se connecte par Microsoft puis par l'AD apparaît sur deux lignes dans *Paramètres → Utilisateurs* (une par source) ; ses droits viennent des groupes dans les deux cas.
 
 ## Connecteurs de découverte
 

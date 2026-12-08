@@ -14,7 +14,7 @@ export async function requireAuth(req, res, next) {
   const s = req.session?.user;
   if (!s) return res.status(401).json({ error: "Non connecté" });
   try {
-    const u = (await q("SELECT id, role, active, must_change_password, scopes, scopes_groups FROM app_user WHERE id=$1", [s.id])).rows[0];
+    const u = (await q("SELECT id, role, active, must_change_password, scopes, scopes_groups, org_unit FROM app_user WHERE id=$1", [s.id])).rows[0];
     if (!u || !u.active) {
       req.session.destroy(() => {});
       return res.status(401).json({ error: "Compte désactivé" });
@@ -24,6 +24,7 @@ export async function requireAuth(req, res, next) {
     // Rôle et périmètres relus à chaque requête : un changement de droits s'applique tout de suite
     s.role = u.role;
     s.scopes = u.role === "declarant" ? effectiveScopes(u) : undefined;
+    s.org_unit = u.org_unit || undefined;
     // Invité : aucune donnée, quelle que soit la route
     if (!ROLES[u.role]) return res.status(403).json({ error: "Votre accès est en attente : un administrateur va vous donner vos droits.", code: "PENDING_ACCESS" });
     next();

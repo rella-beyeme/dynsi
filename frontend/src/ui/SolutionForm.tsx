@@ -6,21 +6,22 @@ import { Btn, FieldInput, Hint, Icon, Modal, openEntity } from "./kit";
 
 // =====================================================================
 // Déclarer ou compléter une solution, étape par étape.
-// - Étape 1 « L'essentiel » : seuls le nom, les types et la direction sont
-//   obligatoires ; la fiche est créée en la quittant.
+// - Étape 1 « L'essentiel » : seul le nom est obligatoire (8 décembre) ;
+//   la fiche est créée en la quittant ; tout le reste est facultatif.
 // - Chaque « Suivant » enregistre l'étape si quelque chose a changé ;
 //   « Enregistrer et fermer » permet de finir plus tard.
 // - « Compléter » rouvre à la première étape pas finie.
 // =====================================================================
 
 type Step = { label: string; short: string; groups?: string[]; keys?: string[]; rest?: boolean };
+/** Étapes (8 décembre) : l'essentiel, puis ce que Rémi demande en priorité (coût, solution de rechange). Rien d'obligatoire sauf le nom. */
 export const SOLUTION_STEPS: Step[] = [
-  { label: "L'essentiel", short: "L'essentiel", keys: ["solutionType", "ownerService", "businessPurpose", "editor", "status"] },
-  { label: "Qui l'utilise", short: "Qui l'utilise", groups: ["Organisation"], keys: ["parentSolution"] },
-  { label: "Coûts et licences", short: "Coûts, licences", groups: ["Coût", "Licences", "Contrat"] },
-  { label: "Hébergement, PRA et dépendance", short: "Hébergement, PRA", groups: ["Hébergement & PRA", "Dépendance"], keys: ["technology"] },
-  { label: "Marché et reprise", short: "Marché, reprise", groups: ["Marché", "Reprise"] },
-  { label: "Sécurité, cycle de vie et liens", short: "Sécurité, liens", groups: ["Sécurité", "Cycle de vie", "Liens"], rest: true },
+  { label: "L'essentiel", short: "L'essentiel", groups: ["L'essentiel"], keys: ["solutionType", "editor", "otherNames", "businessPurpose", "ownerService", "userServices", "allCompany", "status", "plannedGoLive", "hostedApps"] },
+  { label: "Coût et engagement", short: "Coût", groups: ["Coût", "Coût détaillé (DSI)", "Contrat", "Organisation"] },
+  { label: "Solution de rechange et dépendance", short: "Rechange, dépendance", groups: ["Marché", "Dépendance"] },
+  { label: "Hébergement et PRA", short: "Hébergement, PRA", groups: ["Hébergement & PRA"], keys: ["technology"] },
+  { label: "Reprise", short: "Reprise", groups: ["Reprise"] },
+  { label: "Sécurité, licences et liens", short: "Sécurité, liens", groups: ["Sécurité", "Cycle de vie", "Liens", "Licences et utilisateurs"], keys: ["parentSolution"], rest: true },
 ];
 
 const empty = (v: any) => v === undefined || v === null || v === "" || (Array.isArray(v) && !v.length);
@@ -34,7 +35,10 @@ const norm = (s: string) =>
 
 /** Champs de chaque étape, pour ce rôle (un déclarant ne voit ni coûts ni contrat) */
 function stepFields(db: DB, declarant: boolean, f: Record<string, any>): FieldDef[][] {
-  const all = fieldsFor("application", db.customFields.application).filter((d) => !d.hidden && !(declarant && d.dsiOnly));
+  const all = fieldsFor("application", db.customFields.application)
+    .filter((d) => !d.hidden && !(declarant && d.dsiOnly))
+    // Valeurs réservées à la DSI (statut « En projet ») retirées pour le déclarant
+    .map((d) => (declarant && d.dsiValues ? { ...d, options: d.options?.filter((o) => !d.dsiValues!.includes(o)) } : d));
   const taken = new Set<string>();
   const out = SOLUTION_STEPS.map((s) => {
     const list = all.filter((d) => (s.keys || []).includes(d.key) || (s.groups || []).includes(d.group || ""));
@@ -68,7 +72,13 @@ export function SolutionForm({ id, initial, initialName, start, onClose }: { id?
   const existing = id ? db.entities[id] : undefined;
   const [eid, setEid] = useState<string | undefined>(existing?.id);
   const [name, setName] = useState(existing?.name || initialName || "");
-  const [f, setF] = useState<Record<string, any>>(() => ({ status: "En production", ...(existing?.f || initial || {}) }));
+  const me = useStore((s) => s.me);
+  const [f, setF] = useState<Record<string, any>>(() => ({
+    status: "En production",
+    // Nouvelle fiche : la direction de la personne est pré-remplie comme utilisatrice
+    ...(!existing && me?.org_unit && db.entities[me.org_unit] ? { userServices: [me.org_unit] } : {}),
+    ...(existing?.f || initial || {}),
+  }));
   const [step, setStep] = useState(start ?? 0);
   const [dirty, setDirty] = useState(false);
   const set = (k: string, v: any) => (setF((p) => ({ ...p, [k]: v })), setDirty(true));
@@ -85,22 +95,22 @@ export function SolutionForm({ id, initial, initialName, start, onClose }: { id?
     if (n.length < 3) return [];
     return byType(db, "application")
       .filter((a) => a.id !== eid)
-      .filter((a) => {
-        const m = norm(a.name);
+      .filter((a) => [a.name, ...String(a.f.otherNames || "").split(",")].some((alias) => {
+        const m = norm(alias);
+        if (m.length < 3) return false;
         if (m === n || (m.length >= 3 && (m.includes(n) || n.includes(m)))) return true;
         // Tous les mots du nom le plus court se retrouvent dans l'autre (« Sage Paie » / « Sage 100 Paie »)
         const [short, long] = n.length <= m.length ? [n, m] : [m, n];
         const words = short.split(" ").filter((w) => w.length >= 3);
         return words.length >= 2 && words.every((w) => long.split(" ").includes(w));
-      })
+      }))
       .slice(0, 3);
   }, [name, db, eid]);
 
   /** Enregistre si besoin ; renvoie false si l'étape 1 n'est pas complète */
   const persist = (): boolean => {
-    const missing = [!name.trim() && "le nom", empty(f.solutionType) && "les types de solution", empty(f.ownerService) && "la direction propriétaire"].filter(Boolean);
-    if (missing.length) {
-      notify(`À renseigner pour enregistrer : ${missing.join(", ")}`, "err");
+    if (!name.trim()) {
+      notify("Donnez au moins un nom à la solution pour l'enregistrer", "err");
       setStep(0);
       return false;
     }
@@ -111,6 +121,9 @@ export function SolutionForm({ id, initial, initialName, start, onClose }: { id?
     if (!eid || dirty) {
       const base = eid ? useStore.getState().db.entities[eid] : undefined;
       const clean = { ...f };
+      // Types non renseignés : « Je ne sais pas », la DSI complétera
+      if (empty(clean.solutionType)) clean.solutionType = ["Je ne sais pas"];
+      if (Array.isArray(clean.hostedApps)) clean.hostedApps = clean.hostedApps.filter((a: any) => a && String(a.name || "").trim());
       if (Array.isArray(clean.alternatives)) clean.alternatives = clean.alternatives.filter((a: any) => a && a.name && String(a.name).trim());
       const saved = upsert({ ...(base || { type: "application" as const }), name: name.trim(), description: undefined, f: clean });
       if (!eid) {
@@ -132,16 +145,21 @@ export function SolutionForm({ id, initial, initialName, start, onClose }: { id?
     onClose();
   };
   const finish = () => {
+    // Champs personnalisés marqués « obligatoire » par l'administrateur (déconseillé) : vérifiés pour terminer seulement
+    const req = fieldsFor("application", db.customFields.application).filter((d) => d.custom && d.required && !(declarant && d.dsiOnly) && fieldVisible(d, f) && empty(f[d.key]));
+    if (req.length) {
+      notify(`À renseigner pour terminer : ${req.map((d) => d.label).join(", ")}. Vous pouvez aussi enregistrer et fermer.`, "warn");
+      return;
+    }
     if (!persist()) return;
     notify("Fiche terminée, merci");
     onClose();
   };
 
   const field = (d: FieldDef) => (
-    <label key={d.key} className={d.type === "textarea" || d.type === "refs" || d.type === "multiselect" || d.type === "alternatives" ? "span3" : ""}>
+    <label key={d.key} className={d.type === "textarea" || d.type === "refs" || d.type === "multiselect" || d.type === "alternatives" || d.type === "applist" ? "span3" : ""}>
       <span className="lbl">
         {d.label}
-        {(d.key === "solutionType" || d.key === "ownerService") && " *"}
         {d.custom && <span className="cf">perso</span>} <Hint text={d.help} />
       </span>
       <FieldInput def={d} value={f[d.key]} onChange={(v) => set(d.key, v)} />
@@ -150,7 +168,10 @@ export function SolutionForm({ id, initial, initialName, start, onClose }: { id?
   const cur = steps[step];
   // Les champs venus de « Identité » prennent un intitulé qui parle dans leur étape
   const legend = (g: string) => (g === "Identité" ? (step === 1 ? "Rattachement" : "Technique") : g);
-  const groups = step === 0 ? [["", cur] as [string, FieldDef[]]] : [...new Set(cur.map((d) => d.group || "Autres"))].map((g) => [legend(g), cur.filter((d) => (d.group || "Autres") === g)] as [string, FieldDef[]]);
+  // Rubriques dans l'ordre de l'étape (ex. le coût avant l'organisation)
+  const order = SOLUTION_STEPS[step].groups || [];
+  const rank = (g: string) => (order.indexOf(g) < 0 ? 99 : order.indexOf(g));
+  const groups = step === 0 ? [["", cur] as [string, FieldDef[]]] : [...new Set(cur.map((d) => d.group || "Autres"))].sort((a, b) => rank(a) - rank(b)).map((g) => [legend(g), cur.filter((d) => (d.group || "Autres") === g)] as [string, FieldDef[]]);
 
   return (
     <Modal
@@ -166,18 +187,17 @@ export function SolutionForm({ id, initial, initialName, start, onClose }: { id?
       }
       footer={
         <>
-          <span className="muted small grow">{!eid ? "La fiche est créée en quittant cette étape" : dirty ? "Modifications pas encore enregistrées" : "Tout est enregistré"}</span>
+          <span className="muted small grow">{!eid ? "Seul le nom est obligatoire : remplissez ce que vous savez" : dirty ? "Modifications pas encore enregistrées" : "Tout est enregistré"}</span>
           {pos > 0 && (
             <Btn kind="ghost" icon="ArrowLeft" onClick={() => go(shown[pos - 1].i)}>
               Précédent
             </Btn>
           )}
-          <Btn onClick={saveClose}>Enregistrer et fermer</Btn>
-          {isLast ? (
-            <Btn kind="primary" icon="Check" onClick={finish}>
-              Terminer
-            </Btn>
-          ) : (
+          {/* Tout est facultatif : on peut terminer à n'importe quelle étape */}
+          <Btn kind={isLast ? "primary" : "default"} icon="Check" onClick={finish}>
+            Terminer
+          </Btn>
+          {!isLast && (
             <Btn kind="primary" icon="ArrowRight" onClick={() => go(shown[pos + 1].i)}>
               Suivant
             </Btn>
@@ -194,7 +214,7 @@ export function SolutionForm({ id, initial, initialName, start, onClose }: { id?
               <span className="wiz-n">{state === "done" ? <Icon name="Check" size={12} /> : k + 1}</span>
               <span className="wiz-l">
                 {s.short}
-                <span className="wiz-s">{s.i === step ? "en cours" : !p.total ? "" : p.done === p.total ? "faite" : p.done ? `${p.done} sur ${p.total}` : "à faire"}</span>
+                <span className="wiz-s">{s.i === step ? "en cours" : !p.total ? "" : p.done === p.total ? "faite" : p.done ? `${p.done} sur ${p.total}` : "facultatif"}</span>
               </span>
             </button>
           );
@@ -202,6 +222,15 @@ export function SolutionForm({ id, initial, initialName, start, onClose }: { id?
       </div>
 
       <div className="stack">
+        {step === 0 && !existing && (
+          <div className="callout small">
+            <Icon name="Info" size={15} />
+            <div>
+              Déclarez les outils que votre service utilise, y compris ceux adoptés sans la DSI (ex. Gamma, un ChatGPT d'équipe, SystemPay). Pas les petits
+              outils personnels, ni les projets pas encore en service : la DSI les ajoutera à leur mise en service. Remplissez ce que vous savez, la DSI complétera.
+            </div>
+          </div>
+        )}
         {step === 0 && (
           <div className="form-grid">
             <label className="span3">

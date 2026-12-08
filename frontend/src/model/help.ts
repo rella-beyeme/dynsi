@@ -11,18 +11,38 @@ const SOLUTION: H = {
   code: "Code court facultatif, unique, pour retrouver la fiche vite. Ex. SAGE, ESK.",
   description: "Quelques mots libres si besoin. Ce qui compte est dans « À quoi elle sert ».",
   solutionType:
-    "Comment l'outil se présente pour vous. Logiciel installé sur le poste : il s'ouvre depuis le bureau Windows (ex. Sage). Application en ligne d'un fournisseur : elle s'ouvre dans le navigateur et une société extérieure la fournit et l'héberge (ex. Esker, Eurodata), même si son adresse porte le nom de Dyneff. Application développée par Dyneff : faite par nos équipes (ex. DynProject, DynIA). Site web : un site vitrine ou de commande, même réalisé par une agence. Fichier Excel ou Access : un fichier dont l'équipe ne peut pas se passer. Assistant IA : ChatGPT, Copilot, Claude. Équipement avec son logiciel : caisse, borne, terminal en station. Service géré par un prestataire : le prestataire fait tourner le service pour nous (ex. Darktrace). Brique technique (DSI) : ce qui fait marcher les autres outils (AD, Entra ID, échanges de fichiers). Dans le doute, choisissez « Je ne sais pas » : la DSI complétera. Un serveur ou une VM n'est pas une solution : c'est de l'infrastructure.",
+    "Comment l'outil se présente pour vous. Logiciel installé sur le poste : il s'ouvre depuis le bureau Windows (ex. Sage). Application en ligne d'un fournisseur : elle s'ouvre dans le navigateur et une société extérieure la fournit et l'héberge (ex. Esker, Eurodata), même si son adresse porte le nom de Dyneff. Progiciel installé sur nos serveurs : le logiciel d'un éditeur, installé chez nous et partagé par toute une équipe (ERP, gestion commerciale, paie), qu'il s'ouvre dans le navigateur ou par un programme. Application sur l'AS400 : elle tourne sur l'AS400, l'« écran vert » (ex. la gestion commerciale historique, les relances clients) ; l'AS400 lui-même est un serveur, que la DSI déclare dans l'infrastructure. Application développée par Dyneff : faite par nos équipes (ex. DynProject, DynIA). Site web : un site vitrine ou de commande, même réalisé par une agence. Fichier Excel ou Access : un fichier dont l'équipe ne peut pas se passer. Assistant IA : ChatGPT, Copilot, Claude. Équipement avec son logiciel : caisse, borne, terminal en station. Service géré par un prestataire : le prestataire fait tourner le service pour nous (ex. Darktrace). Brique technique ou traitement automatique : ce qui fait marcher les autres outils ou tourne sans utilisateur (AD, Entra ID, échanges de fichiers, ETL comme Talend, robot qui traite des factures, script planifié). Dans le doute, choisissez « Je ne sais pas » : la DSI complétera. Un serveur ou une VM n'est pas une solution : c'est de l'infrastructure.",
   parentSolution:
     "Facultatif. On recense l'application, pas ses modules : Gescom, pas « Gescom – gestion des contrats ». Ne remplissez ce champ que si un module doit vraiment être suivi à part.",
   editor: "La société qui édite ou fournit l'outil. Ex. Sage, Esker, Microsoft, ou l'agence qui a fait le site.",
   businessPurpose: "En une phrase, ce que l'outil permet de faire au métier. Ex. « Recevoir et valider les factures fournisseurs avant leur comptabilisation ».",
-  status: "Où en est l'outil : en étude, en production, à remplacer (déprécié), arrêté.",
+  status: "Où en est l'outil : en production, à remplacer (déprécié), arrêté. « En projet » est réservé à la DSI : un projet pas encore en service n'est pas à déclarer, la DSI l'ajoutera à sa mise en service.",
+  plannedGoLive: "Date prévue de mise en service du projet (DSI).",
+  otherNames:
+    "Les autres noms sous lesquels on connaît l'outil, séparés par des virgules. Ex. pour Salesforce : « CRM, SF ». Ils servent à retrouver la fiche et à éviter les doublons.",
+  allCompany: "Cochez si tout Dyneff s'en sert (ex. Elevo, les notes de frais) : inutile alors de lister chaque direction.",
+  hostedApps:
+    "Pour une plateforme qui porte beaucoup d'applications (ex. WinDev, l'AS400) : une ligne par application, avec « critique » si son arrêt bloque une activité, et qui l'utilise. Une seule fiche suffit pour la plateforme.",
+  adoptedBy: "Qui a choisi et mis en place l'outil : la DSI, ou la direction elle-même (souvent un abonnement en ligne pris par l'équipe).",
+  annualEstimate:
+    "Ce que l'outil coûte par an, à peu près : un ordre de grandeur suffit. S'il change selon le volume, mettez le chiffre de la dernière année ; la DSI ajustera.",
+  costKind: "Fixe : le même montant chaque année. Variable : selon le volume, le nombre de clients ou d'utilisateurs.",
+  costNote: "Ce qui aide à comprendre le coût. Ex. « 2 € par contrat signé », « inclus dans le pack Microsoft ».",
+  commitment: "Êtes-vous engagés pour une durée ? « Engagement terminé » : le contrat se renouvelle tout seul chaque année.",
+  layer:
+    "Où l'outil se place dans le travail de la direction : face aux clients (site, espace client), pour vendre (souscription), suivre les prospects et les clients (CRM, téléphonie), gérer le métier (ERP, facturation), échanger avec d'anciens systèmes (AS400, interfaces), la finance, les données ou les outils de travail de tous les jours (présentations, IA). Sert à dessiner la carte de la direction.",
+  revenueImpact: "Ordre de grandeur du chiffre d'affaires qui ne se fait plus si l'outil s'arrête. Ex. le CRM : toutes les ventes de l'agence.",
+  revenueNote: "Ce qui s'arrête concrètement. Ex. « plus de souscriptions en ligne », « plus de relances clients ».",
+  switchDelay: "Le temps qu'il faudrait pour passer à un autre outil. Ex. un outil de présentation : moins d'un mois ; un ERP : plus d'un an.",
+  noAlternativeKnown: "Cochez si vous ne connaissez pas d'autre outil qui ferait la même chose : la DSI fera la veille du marché.",
+  hostedOn: "Les serveurs ou machines virtuelles sur lesquels l'outil tourne, si vous les connaissez. Sinon, laissez vide : la DSI complétera.",
+  praExists: "Existe-t-il un plan pour remettre l'outil en marche s'il tombe (PRA) ? « Je ne sais pas » est une réponse utile.",
   criticality:
     "À quel point Dyneff dépend de cet outil, si demain il s'arrête. Vitale : l'activité ou la conformité s'arrête (encaissement, livraison, obligation réglementaire). Élevée : une activité importante est bloquée. Moyenne : on contourne, avec de la gêne. Faible : peu de conséquences. C'est la personne qui connaît bien l'outil qui en juge.",
   technology: "Facultatif. La technologie principale si on la connaît. Ex. « .NET + SQL Server », « Excel avec macros VBA ».",
   ownerService:
-    "La direction (ou l'équipe) responsable de l'outil côté métier : elle décide de son usage, de son budget et de son remplacement. Ex. la Direction financière pour Sage. C'est elle qui sert au filtre « Direction » du référentiel.",
-  userServices: "Tous les services qui s'en servent au quotidien, y compris en dehors du service propriétaire.",
+    "La direction qui gère l'outil et décide de son budget et de son remplacement. Exemple : le CRM est géré par la DSI mais utilisé par Gaz-Élec ; Sage est géré par la Direction financière. Dans le doute, laissez vide : la DSI complétera.",
+  userServices: "Les directions ou départements qui s'en servent au quotidien. Votre direction est déjà proposée ; ajoutez les autres si vous les connaissez.",
   managedBy: "Qui fait vivre l'outil techniquement : la DSI, le service lui-même, ou un prestataire. « Ne sait pas » est une réponse utile : c'est un point à éclaircir.",
   funding: "Sur quel budget l'outil est payé. Les achats par carte bancaire ou note de frais sont souvent invisibles pour la DSI : c'est justement ce qu'on cherche.",
   contractEntity: "La société du groupe qui a signé le contrat (Dyneff SAS, Dyneff Retail, Dyneff España…).",
@@ -33,7 +53,7 @@ const SOLUTION: H = {
   amortizationYears: "Sur combien d'années on répartit l'achat. 3 ans par défaut.",
   maintenanceAnnual: "Montant HT de la maintenance ou du support par an (TMA pour un développement interne).",
   otherAnnualCosts: "Tout le reste par an : hébergement, prestations, options, connecteurs.",
-  contractEnd: "Date de fin de la période en cours du contrat.",
+  contractEnd: "Date de fin de l'engagement en cours, si vous êtes engagés jusqu'à une date.",
   noticeMonths: "Combien de mois avant l'échéance il faut dénoncer le contrat pour ne pas être reconduit. La date limite est calculée.",
   tacitRenewal: "Cochez si le contrat se renouvelle tout seul quand on ne le dénonce pas.",
   licensesTotal: "Nombre total de licences ou de comptes payés.",
@@ -57,7 +77,7 @@ const SOLUTION: H = {
   vendorMonopoly: "Cochez si cet éditeur est pratiquement le seul à proposer ce service : on ne pourrait pas en changer facilement.",
   vendorRisk: "L'éditeur risque-t-il de disparaître, d'être racheté ou d'arrêter le produit ?",
   alternatives:
-    "Les solutions qui pourraient remplacer l'outil, avec leur coût, la durée et la difficulté de la bascule. Statut : Analysée (on garde l'outil actuel, mais l'alternative est étudiée), Envisagée (on se demande s'il faut y aller), À prioriser (c'est décidé, reste à savoir quand), En cours de déploiement, Déployée. Une solution écartée ne se saisit pas.",
+    "Si vous connaissez un autre outil qui pourrait le remplacer, indiquez-le ; sinon cochez « Je n'en connais pas » : la DSI fait la veille du marché, ce n'est pas à vous de faire une étude. Pour chaque solution, si vous le savez : coût, durée et difficulté de la bascule. Statut : Analysée (on garde l'outil actuel, mais l'alternative est étudiée), Envisagée (on se demande s'il faut y aller), À prioriser (c'est décidé, reste à savoir quand), En cours de déploiement, Déployée. Une solution écartée ne se saisit pas.",
   marketWatch: "Réservé à la DSI : les alternatives du marché trouvées par la veille (bouton « Veille du marché »), à relire avant de les ajouter aux solutions de rechange.",
   takeover:
     "Si l'éditeur ou la personne qui maintient l'outil disparaît, qui peut le reprendre ? À trancher (pas encore décidé, valeur par défaut), en interne, un prestataire, les deux, ou personne (impossible : dépendance totale).",
@@ -127,6 +147,8 @@ const INFRA: H = {
 };
 
 const DATA: H = {
+  dbType: "Le moteur de la base, si vous le connaissez. Ex. HFSQL pour une application WinDev, DB2 pour l'AS400.",
+  usedBy: "Les solutions qui lisent ou écrivent dans cette base.",
   name: "Le nom métier de la donnée. Ex. « Factures fournisseurs », « Données clients fioul ».",
   category: "Grande famille de données.",
   classification: "Niveau de sensibilité : public, interne, confidentiel, secret.",

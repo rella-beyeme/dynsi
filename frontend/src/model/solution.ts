@@ -12,7 +12,21 @@ export function annualCost(f: Record<string, any>): number {
   if (f.costModel === "Abonnement") base = n(f.subscriptionAnnual);
   else if (f.costModel === "Licence achetée + maintenance") base = n(f.licensePurchase) / (n(f.amortizationYears) || 3) + n(f.maintenanceAnnual);
   else if (f.costModel === "Développement interne") base = n(f.maintenanceAnnual);
-  return Math.round((base + n(f.otherAnnualCosts)) * 100) / 100;
+  const total = base + n(f.otherAnnualCosts);
+  // Sans coût détaillé par la DSI, on prend le coût estimé par la direction
+  return Math.round((total || n(f.annualEstimate)) * 100) / 100;
+}
+
+/** L'essentiel attendu d'un déclarant (8 décembre) : identifier la solution, son coût, une solution de rechange. */
+export function essentials(f: Record<string, any>, name?: string): { ok: boolean; missing: string[] } {
+  const types = Array.isArray(f.solutionType) ? f.solutionType : f.solutionType ? [f.solutionType] : [];
+  const checks: [boolean, string][] = [
+    [!!(name ?? true) && types.length > 0 && (!!f.ownerService || (f.userServices || []).length > 0 || !!f.allCompany), "qui l'utilise"],
+    [annualCost(f) > 0 || f.costKind === "Gratuit" || f.costModel === "Gratuit" || f.funding === "Gratuite", "son coût"],
+    [activeAlternatives(f).length > 0 || f.noAlternativeKnown === true, "une solution de rechange"],
+  ];
+  const missing = checks.filter((c) => !c[0]).map((c) => c[1]);
+  return { ok: !missing.length, missing };
 }
 export const monthlyCost = (f: Record<string, any>) => Math.round((annualCost(f) / 12) * 100) / 100;
 
@@ -112,6 +126,13 @@ export function solutionDirections(db: DB, e: Entity): string[] {
     if (d && d.f.kind === "Direction") out.add(d.id);
   }
   return [...out];
+}
+
+/** La solution concerne-t-elle cette direction (avec ses départements) ou ce département ? « Toute l'entreprise » compte partout. */
+export function solutionInUnit(db: DB, e: Entity, unit: string): boolean {
+  if (e.f.allCompany) return true;
+  if (db.entities[unit]?.f.kind === "Direction") return solutionDirections(db, e).includes(unit);
+  return e.f.ownerService === unit || (e.f.userServices || []).includes(unit);
 }
 
 /** Direction d'un service (l'acteur lui-même s'il est une direction). */

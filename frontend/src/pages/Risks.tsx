@@ -10,6 +10,7 @@ const cellColor = (l: number, i: number) => {
 
 export default function Risks() {
   const db = useStore((s) => s.db);
+  const canAdd = useStore((s) => s.canWrite)("risk");
   const risks = byType(db, "risk").sort((a, b) => riskScore(b.f) - riskScore(a.f));
   const [cell, setCell] = useState<[number, number] | null>(null);
   const shown = cell ? risks.filter((r) => Number(r.f.likelihood) === cell[0] && Number(r.f.impact) === cell[1]) : risks;
@@ -24,9 +25,11 @@ export default function Risks() {
           <h1>Risques</h1>
           <p className="muted">Registre des risques porté par les objets cartographiés : un risque sur un serveur se propage, via l'analyse d'impact, aux activités métier qu'il soutient.</p>
         </div>
-        <Btn kind="primary" icon="Plus" onClick={() => (window as any).__create("risk", { likelihood: 2, impact: 2, treatment: "Réduire" })}>
-          Risque
-        </Btn>
+        {canAdd && (
+          <Btn kind="primary" icon="Plus" onClick={() => (window as any).__create("risk", { likelihood: 2, impact: 2, treatment: "Réduire" })}>
+            Risque
+          </Btn>
+        )}
       </div>
       <div className="grid-risk">
         <Card title="Matrice gravité × vraisemblance">
