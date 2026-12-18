@@ -109,12 +109,19 @@ export function orgEntities(now: string) {
 // Directions et départements (point 41, liste validée le 8 décembre) :
 // même règle que le serveur (backend/src/orgfix.js), appliquée au jeu de démonstration.
 // ---------------------------------------------------------------------
-export const ORG_REF = REF as { version: number; directions: { id: string; name: string; departments: { id: string; name: string }[] }[]; merge: Record<string, { into: string; company: string | null }> };
+export const ORG_REF = REF as {
+  version: number;
+  source: string;
+  directions: { id: string; name: string; head?: string; deputy?: string; departments: { id: string; name: string; parent?: string; head?: string; sub?: boolean; filiale?: boolean; company?: string }[] }[];
+  merge: Record<string, { into: string; company: string | null }>;
+};
 
 export function applyOrgRef(entities: Record<string, any>, relations: { from: string; to: string }[]) {
   for (const d of ORG_REF.directions) {
-    entities[d.id] = { ...(entities[d.id] || { id: d.id, type: "actor", source: "import" }), name: d.name, f: { ...(entities[d.id]?.f || {}), kind: "Direction", parent: undefined } };
-    for (const p of d.departments) entities[p.id] = { ...(entities[p.id] || { id: p.id, type: "actor", source: "import" }), name: p.name, f: { ...(entities[p.id]?.f || {}), kind: "Département", parent: d.id } };
+    entities[d.id] = { ...(entities[d.id] || { id: d.id, type: "actor", source: "import" }), name: d.name, f: { ...(entities[d.id]?.f || {}), kind: "Direction", parent: undefined, sub: undefined, manager: entities[d.id]?.f?.manager || d.head, deputy: entities[d.id]?.f?.deputy || d.deputy } };
+    // Version 3 : une sous-direction (Détail, Wholesale…) a ses équipes ; « parent » le dit, sinon c'est la direction
+    for (const p of d.departments)
+      entities[p.id] = { ...(entities[p.id] || { id: p.id, type: "actor", source: "import" }), name: p.name, f: { ...(entities[p.id]?.f || {}), kind: "Département", parent: p.parent || d.id, manager: entities[p.id]?.f?.manager || p.head, sub: p.sub || undefined, deputy: undefined, filiale: p.filiale || undefined, company: p.company ?? entities[p.id]?.f?.company } };
   }
   const map = ORG_REF.merge;
   for (const e of Object.values(entities)) {
@@ -135,4 +142,27 @@ export function applyOrgRef(entities: Record<string, any>, relations: { from: st
     if (map[r.to]) r.to = map[r.to].into;
   }
   for (const k of Object.keys(map)) delete entities[k];
+}
+
+/** Rang dans l'organigramme de décembre 2026 (pour garder son ordre : CPA, C2E, Détail, Wholesale, Marchés…) */
+const RANK = new Map<string, number>();
+ORG_REF.directions.forEach((d, i) => {
+  RANK.set(d.id, i * 100);
+  d.departments.forEach((p, j) => RANK.set(p.id, i * 100 + j + 1));
+});
+/** Trie des services comme l'organigramme ; ceux ajoutés à la main viennent ensuite, par ordre alphabétique */
+export const byOrgOrder = (a: { id: string; name: string }, b: { id: string; name: string }) =>
+  (RANK.get(a.id) ?? 1e6) - (RANK.get(b.id) ?? 1e6) || a.name.localeCompare(b.name, "fr");
+
+/**
+ * Libellé d'un service selon l'organigramme (16 décembre) : une direction rattachée à une autre
+ * (Ressources humaines sous les Services Support, Détail sous le Commerce) reste une « Direction » ;
+ * sous une direction, un « Département » ; plus bas, une « Équipe ». Le mot « sous-direction » n'est pas employé.
+ */
+export function unitLabel(entities: Record<string, any>, e: { f: Record<string, any> }): string {
+  if (e.f.kind === "Direction" || e.f.sub) return "Direction";
+  if (e.f.filiale) return "Filiale";
+  const p = e.f.parent ? entities[e.f.parent] : undefined;
+  if (e.f.kind === "Département") return p && (p.f.kind === "Direction" || p.f.sub) ? "Département" : "Équipe";
+  return e.f.kind || "";
 }

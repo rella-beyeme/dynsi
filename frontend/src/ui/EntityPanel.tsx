@@ -10,6 +10,7 @@ import { profileHandlers } from "../model/infra";
 import { proposeName } from "../model/catalog";
 import { printLabels } from "./labels";
 import { MoreMenu } from "./MoreMenu";
+import { fieldPatch, fieldValue } from "../model/fields";
 import { essentials, annualCost, bestExit, completeness, costPerRealUser, euro, isPending, licenseUsage, monthlyCost, needsReview, noticeDeadline, realUsers, riskScore as depScore, solTypes } from "../model/solution";
 import type { FieldDef } from "../model/types";
 
@@ -88,6 +89,7 @@ export function EntityPanel({ id, onClose, startEditing, docked }: { id: string;
             {e.source && e.source !== "manuel" && <Badge color="#7c3aed">{e.source}</Badge>}
             {e.type === "application" && solTypes(e.f).map((t) => <Badge key={t} color="#64748b">{t}</Badge>)}
             {isPending(e) && <Badge color="#b45309">À valider</Badge>}
+            {e.type === "application" && e.f.allCompany && <Badge color="#0e7490" title="Utilisé par tous les salariés : rien à ajouter pour votre direction">Toute l'entreprise</Badge>}
           </div>
           <h2>{e.name}</h2>
           {e.description && !edit && <p className="muted small">{e.description}</p>}
@@ -113,7 +115,7 @@ export function EntityPanel({ id, onClose, startEditing, docked }: { id: string;
           </Btn>
         )}
         {/* Point 21 : un clic pour dire « nous aussi », sans ouvrir le formulaire */}
-        {!edit && e.type === "application" && canEdit(e) && myUnit && !(e.f.userServices || []).includes(myUnit) && e.f.ownerService !== myUnit && (
+        {!edit && e.type === "application" && canEdit(e) && myUnit && !e.f.allCompany && !(e.f.userServices || []).includes(myUnit) && e.f.ownerService !== myUnit && (
           <Btn
             small
             icon="UsersRound"
@@ -131,7 +133,7 @@ export function EntityPanel({ id, onClose, startEditing, docked }: { id: string;
           return es.ok ? (
             <Badge color="#018752">L'essentiel est renseigné</Badge>
           ) : (
-            <span className="muted small" title="Identifier la solution, son coût, une solution de rechange">
+            <span className="muted small" title="Qui l'utilise, son coût, sa criticité (dépendance)">
               Il manque : {es.missing.join(", ")}
             </span>
           );
@@ -144,7 +146,7 @@ export function EntityPanel({ id, onClose, startEditing, docked }: { id: string;
         onChange={setTab}
         items={[
           { id: "fiche", label: "Fiche" },
-          { id: "liens", label: "Liens", count: rels },
+          { id: "liens", label: "Dépendances", count: rels },
           ...((declarant && !myScopes.conformite) || ["device", "profile", "arrival"].includes(e.type) ? [] : [{ id: "conformite" as Tab, label: "Conformité", count: asm }]),
           { id: "historique", label: "Historique" },
         ]}
@@ -169,7 +171,7 @@ function ReadFields({ e }: { e: Entity }) {
   const impact = useMemo(() => (["application", "infra"].includes(e.type) ? computeImpact(db, e.id) : null), [db, e.id, e.type]);
   const procs = impact ? [...impact.impacted.keys()].map((k) => db.entities[k]).filter((x) => x?.type === "process") : [];
   const shown = defs.filter((d) => visible(d, e.f));
-  const filled = groups.filter((g) => shown.some((d) => (d.group || "Autres") === g && !empty(e.f[d.key])));
+  const filled = groups.filter((g) => shown.some((d) => (d.group || "Autres") === g && !empty(fieldValue(e.f, d))));
   const blank = groups.filter((g) => !filled.includes(g));
   const subs = e.type === "application" ? Object.values(db.entities).filter((x) => x.type === "application" && x.f.parentSolution === e.id) : [];
   return (
@@ -230,7 +232,7 @@ function ReadFields({ e }: { e: Entity }) {
                     {d.custom && <span className="cf">perso</span>}
                     <Hint text={d.help} />
                   </dt>
-                  <dd>{d.key === "controls" ? <Controls text={e.f.controls} /> : fmtValue(d, e.f[d.key], db)}</dd>
+                  <dd>{d.key === "controls" ? <Controls text={e.f.controls} /> : fmtValue(d, fieldValue(e.f, d), db)}</dd>
                 </React.Fragment>
               ))}
           </dl>
@@ -350,11 +352,16 @@ export function EditForm({ e, onDone, onCreated }: { e: Partial<Entity> & { type
   const del = useStore((s) => s.deleteEntity);
   const notify = useStore((s) => s.notify);
   const [name, setName] = useState(e.name || "");
+  // Point 85 : le nom d'une solution déclarée ne change que par un administrateur
+  const roleNow = useStore((s) => s.role)();
+  const nameLocked = e.type === "application" && !!useStore.getState().db.entities[e.id] && roleNow !== "admin" && roleNow !== "superadmin";
   const [code, setCode] = useState(e.code || "");
   const [desc, setDesc] = useState(e.description || "");
   const [f, setF] = useState<Record<string, any>>(() => (e.type === "profile" && !(e.f?.handlers || []).length ? { ...(e.f || {}), handlers: profileHandlers(e as Entity) } : { ...(e.f || {}) }));
   const [armed, setArmed] = useState(false);
-  const defs = forRole(fieldsFor(e.type, db.customFields[e.type]));
+  // Déclarant (point 48) : « Sécurité » et « Liens » d'une solution sont complétés par la DSI
+  const declarantForm = useStore.getState().role() === "declarant" && e.type === "application";
+  const defs = forRole(fieldsFor(e.type, db.customFields[e.type])).filter((d) => !(declarantForm && ["Sécurité", "Liens"].includes(d.group || "")));
   const groups = [...new Set(defs.filter((d) => visible(d, f)).map((d) => d.group || "Autres"))];
   const isNew = !e.id || !db.entities[e.id];
   const role = useStore((s) => s.role)();
@@ -399,7 +406,7 @@ export function EditForm({ e, onDone, onCreated }: { e: Partial<Entity> & { type
           <span className="lbl">
             {NAME_LABEL[e.type] || "Nom"} {autoName ? "" : "*"} <Hint text={helpFor(e.type, "name")} />
           </span>
-          <input autoFocus value={name} placeholder={autoName ? `${autoName} (proposé)` : ""} onChange={(ev) => setName(ev.target.value)} />
+          <input autoFocus value={name} disabled={nameLocked} title={nameLocked ? "Le nom d'une solution ne se change plus après sa déclaration : demandez à un administrateur" : undefined} placeholder={autoName ? `${autoName} (proposé)` : ""} onChange={(ev) => setName(ev.target.value)} />
         </label>
         {showCode && (
           <label>
@@ -423,14 +430,14 @@ export function EditForm({ e, onDone, onCreated }: { e: Partial<Entity> & { type
             {defs
               .filter((d) => (d.group || "Autres") === g && visible(d, f))
               .map((d) => (
-                <label key={d.key} className={d.type === "textarea" || d.type === "refs" || d.type === "multiselect" || d.type === "alternatives" || d.type === "handlers" ? "span3" : ""} >
+                <label key={d.key} className={["textarea", "refs", "multiselect", "alternatives", "handlers", "applist", "costsplit", "hostsplit"].includes(d.type) ? "span3" : ""} >
                   <span className="lbl">
                     {d.label}
                     {d.required && " *"}
                     {d.custom && <span className="cf">perso</span>}
                     <Hint text={d.help} />
                   </span>
-                  <FieldInput def={d} value={f[d.key]} onChange={(v) => setF((p) => ({ ...p, [d.key]: v }))} />
+                  <FieldInput def={d} value={fieldValue(f, d)} onChange={(v) => setF((p) => ({ ...p, ...fieldPatch(db, d, v, p) }))} />
                 </label>
               ))}
           </div>

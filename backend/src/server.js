@@ -11,6 +11,7 @@ import { dataRouter } from "./routes/data.js";
 import { adminRouter } from "./routes/admin.js";
 import { probeRouter } from "./routes/probe.js";
 import { csrf, requireAuth } from "./security.js";
+import { maintenanceGuard, publicStatus, setMaintenance } from "./maintenance.js";
 import { scheduleConnectors, syncSourceFlags } from "./connectors/index.js";
 
 const errors = checkConfig();
@@ -42,7 +43,12 @@ app.get("/healthz", (req, res) => res.json({ ok: true }));
 // Sondes de découverte : jeton dédié, sans session (avant le contrôle CSRF et l'authentification)
 app.use("/api/probe", probeRouter);
 app.use("/auth", csrf, authRouter);
+// État de la maintenance : lu sans être connecté, par la page de maintenance
+app.get("/api/maintenance", publicStatus);
 app.use("/api", csrf, requireAuth);
+app.put("/api/admin/maintenance", (req, res, next) => (["admin", "superadmin"].includes(req.session.user.role) ? next() : res.status(403).json({ error: "Droits insuffisants" })), setMaintenance);
+// Pendant une maintenance, seules les personnes administratrices passent
+app.use("/api", maintenanceGuard);
 app.use("/api/admin", adminRouter);
 app.use("/api", dataRouter);
 

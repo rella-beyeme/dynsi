@@ -6,7 +6,7 @@
 //            elle est touchée quand même. Ex. Gescom → Anael → Comptabilité.
 // =====================================================================
 import type { DB, Entity } from "./types";
-import { ORG, dirId } from "./org";
+import { ORG_REF, byOrgOrder } from "./org";
 import { computeImpact } from "./graph";
 import { directionOf } from "./solution";
 
@@ -17,8 +17,10 @@ export interface DirectUse {
 }
 
 export function directions(db: DB): Entity[] {
-  const order = [...new Set(ORG.map(([d]) => dirId(d)))];
-  const all = Object.values(db.entities).filter((e) => e.type === "actor" && e.f.kind === "Direction" && !e.f.parent);
+  // Ordre de l'organigramme de décembre 2026 (référentiel des directions)
+  const order = ORG_REF.directions.map((d) => d.id);
+  // Les directions archivées (fusionnées ou supprimées de l'organigramme) ne sont plus proposées
+  const all = Object.values(db.entities).filter((e) => e.type === "actor" && e.f.kind === "Direction" && !e.f.parent && !e.f.archived);
   return all.sort((a, b) => {
     const ia = order.indexOf(a.id), ib = order.indexOf(b.id);
     return (ia < 0 ? 999 : ia) - (ib < 0 ? 999 : ib) || a.name.localeCompare(b.name);
@@ -39,6 +41,9 @@ export function directUse(db: DB, s: Entity): Map<string, DirectUse> {
   };
   add(s.f.ownerService, true);
   for (const u of s.f.userServices || []) add(u, false);
+  // Filiales sous leur direction (16 décembre) : une société utilisatrice compte pour la direction de sa filiale
+  const ents = s.f.userEntities || [];
+  if (ents.length) for (const e of Object.values(db.entities)) if (e.type === "actor" && e.f.filiale && e.f.company && ents.includes(e.f.company)) add(e.id, false);
   return m;
 }
 
@@ -83,11 +88,19 @@ export function indirectReason(db: DB, s: string, via: string): string {
 
 /** Directions puis leurs départements, pour les listes de choix (rattachement, direction utilisatrice). */
 export function orgUnits(db: DB): { id: string; name: string; depth: number }[] {
+  // Directions, puis leurs sous-directions et équipes, sur trois niveaux au plus (point 119)
   const out: { id: string; name: string; depth: number }[] = [];
   const kids = Object.values(db.entities).filter((e) => e.type === "actor" && (e.f.kind === "Équipe" || e.f.kind === "Département") && e.f.parent && !e.f.archived);
+  const walk = (parent: string, depth: number) => {
+    // Une sous-direction passe avant les équipes, puis l'ordre alphabétique
+    for (const k of kids.filter((x) => x.f.parent === parent).sort(byOrgOrder)) {
+      out.push({ id: k.id, name: k.name, depth });
+      if (depth < 4) walk(k.id, depth + 1);
+    }
+  };
   for (const d of directions(db).filter((x) => !x.f.archived)) {
     out.push({ id: d.id, name: d.name, depth: 0 });
-    for (const k of kids.filter((x) => x.f.parent === d.id).sort((a, b) => a.name.localeCompare(b.name))) out.push({ id: k.id, name: k.name, depth: 1 });
+    walk(d.id, 1);
   }
   return out;
 }

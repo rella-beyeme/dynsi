@@ -125,8 +125,10 @@ export function presetScopes(names) {
 //   les saisit pour les solutions de sa direction (propriétaire ou
 //   utilisatrice) ; ceux des autres directions restent à la DSI.
 // ---------------------------------------------------------------------
-export const DSI_FIELDS = ["costModel", "subscriptionAnnual", "licensePurchase", "amortizationYears", "maintenanceAnnual", "otherAnnualCosts", "noticeMonths", "tacitRenewal", "contractUrl", "contractRef", "vendorContact", "vendorEmail", "vendorPhone", "marketWatch", "purchasePrice"];
-export const DIRECTION_FIELDS = ["annualEstimate", "costKind", "costNote", "commitment", "contractEnd"];
+export const DSI_FIELDS = ["itScope", "costModel", "subscriptionAnnual", "licensePurchase", "amortizationYears", "maintenanceAnnual", "otherAnnualCosts", "noticeMonths", "tacitRenewal", "contractUrl", "contractRef", "vendorContact", "vendorEmail", "vendorPhone", "marketWatch", "purchasePrice",
+  // Reprise (point 49) et hébergement par société (point 47) : complétés par la DSI
+  "takeover", "takeoverSkills", "codeOwnership", "dataExport", "reversibility", "hostingBySociety"];
+export const DIRECTION_FIELDS = ["annualEstimate", "costKind", "costNote", "commitment", "contractEnd", "costSplit", "unitPrice", "yearlyVolume", "billedBy"];
 const ALT_DSI = ["annualCost", "oneOffCost"];
 
 /** Champs personnalisés réservés (Paramètres → Champs des fiches) : « dsi » ou « direction » */
@@ -148,13 +150,18 @@ export function directionOf(actors, id) {
   }
   return a && a.kind === "Direction" ? cur : undefined;
 }
-export const actorMap = (rows) => new Map(rows.filter((r) => r.type === "actor").map((r) => [r.id, { kind: r.fields?.kind, parent: r.fields?.parent }]));
+export const actorMap = (rows) => new Map(rows.filter((r) => r.type === "actor").map((r) => [r.id, { kind: r.fields?.kind, parent: r.fields?.parent, filiale: !!r.fields?.filiale, company: r.fields?.company }]));
 
 /** La solution concerne-t-elle la direction de cet utilisateur (propriétaire ou utilisatrice) ? */
 export function ofMyDirection(actors, user, fields) {
   const mine = directionOf(actors, user?.org_unit);
   if (!mine || !fields) return false;
-  return [fields.ownerService, ...(Array.isArray(fields.userServices) ? fields.userServices : [])].some((a) => a && directionOf(actors, a) === mine);
+  if ([fields.ownerService, ...(Array.isArray(fields.userServices) ? fields.userServices : [])].some((a) => a && directionOf(actors, a) === mine)) return true;
+  // Filiales sous leur direction (16 décembre) : une société utilisatrice compte pour la direction de sa filiale
+  const ents = Array.isArray(fields.userEntities) ? fields.userEntities : [];
+  if (!ents.length) return false;
+  for (const [id, a] of actors) if (a.filiale && a.company && ents.includes(a.company) && directionOf(actors, id) === mine) return true;
+  return false;
 }
 
 /** Retire les champs réservés d'une fiche avant de l'envoyer à un déclarant. */

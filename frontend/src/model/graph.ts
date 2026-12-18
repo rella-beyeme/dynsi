@@ -1,6 +1,7 @@
 import { Graph, layout } from "@dagrejs/dagre";
 import type { DB, Entity, EntityType, MapMode } from "./types";
 import { RELATIONS, TYPES } from "./schema";
+import { infraEdges } from "./infraPlan";
 
 // =====================================================================
 // Moteur de graphe : construit les vues cartographiques à partir du
@@ -100,6 +101,8 @@ export function needsEdges(db: DB): [string, string, string][] {
     if (e.type === "application") for (const h of e.f.hostedOn || []) if (db.entities[h]) out.push([e.id, h, "hébergée sur"]);
     if (e.type === "data") for (const a of e.f.usedBy || []) if (db.entities[a]) out.push([a, e.id, "utilise la base"]);
   }
+  // Point 67 : les liaisons des schémas d'infrastructure
+  out.push(...infraEdges(db));
   return out;
 }
 

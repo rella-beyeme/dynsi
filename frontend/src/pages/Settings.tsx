@@ -2,25 +2,31 @@ import React, { useState } from "react";
 import { useStore } from "../model/store";
 import { Btn, Card, Icon } from "../ui/kit";
 import { DEMO, ROLE_LABEL, api } from "../api";
+import { demoPeople } from "../model/store";
+import { KIND_LABEL } from "../model/diagrams";
 import { go } from "../ui/nav";
 import CatalogEditor from "./CatalogEditor";
 import PreparedAccess from "./PreparedAccess";
 import { PageRights } from "./admin/AccessEditor";
 import { RequestsPage, UsersPage, useAdminUsers } from "./admin/Users";
+import { AtlasReprise } from "./admin/AtlasReprise";
+import { MaintenanceSettings } from "./admin/MaintenanceSettings";
 import { OrgTree } from "./admin/OrgTree";
 import { FieldsEditor } from "./admin/FieldsEditor";
+import { InterviewTracker } from "../ui/InterviewTracker";
 
 // =====================================================================
 // Paramètres (point 18, maquettes du 8 décembre) : un menu à gauche par
 // thème, une page par rubrique, au lieu d'une longue page empilée.
 // =====================================================================
 
-type Section = "utilisateurs" | "demandes" | "prepares" | "organisation" | "champs" | "materiel" | "collecte" | "donnees" | "connexion";
+type Section = "utilisateurs" | "demandes" | "prepares" | "organisation" | "champs" | "materiel" | "collecte" | "pages" | "schemas" | "donnees" | "reprise" | "maintenance" | "connexion";
 const MENU: { h: string; items: [Section, string][] }[] = [
-  { h: "Accès", items: [["utilisateurs", "Utilisateurs"], ["demandes", "Demandes d'accès"], ["prepares", "Accès préparés"]] },
+  { h: "Accès", items: [["utilisateurs", "Utilisateurs"], ["demandes", "Demandes d'accès"], ["prepares", "Accès préparés"], ["schemas", "Schémas à réattribuer"]] },
   { h: "Organisation", items: [["organisation", "Directions et départements"]] },
   { h: "Modèle de données", items: [["champs", "Champs des fiches"], ["materiel", "Types de matériel"]] },
-  { h: "Données", items: [["collecte", "Collecte"], ["donnees", "Import, export et sauvegarde"]] },
+  { h: "Données", items: [["collecte", "Collecte"], ["pages", "Pages affichées"], ["donnees", "Import, export et sauvegarde"], ["reprise", "Reprise d'Atlas"]] },
+  { h: "Service", items: [["maintenance", "Maintenance"]] },
   { h: "Sécurité", items: [["connexion", "Connexion (Microsoft, AD)"]] },
 ];
 
@@ -40,7 +46,7 @@ export default function Settings({ params = {} }: { params?: Record<string, stri
       <nav className="set-nav" aria-label="Paramètres">
         <div className="set-title">Paramètres</div>
         {MENU.map((m) => {
-          const items = m.items.filter(([k]) => serverAdmin || !["utilisateurs", "demandes", "prepares", "connexion"].includes(k));
+          const items = m.items.filter(([k]) => (serverAdmin || !["utilisateurs", "demandes", "prepares", "connexion"].includes(k)) && (!["reprise", "maintenance"].includes(k) || isAdmin));
           if (!items.length) return null;
           return (
             <React.Fragment key={m.h}>
@@ -84,7 +90,11 @@ export default function Settings({ params = {} }: { params?: Record<string, stri
         {section === "champs" && <FieldsEditor />}
         {section === "materiel" && <CatalogEditor isAdmin={isAdmin} />}
         {section === "collecte" && <Collect />}
+        {section === "pages" && <PagesShown isAdmin={isAdmin} />}
+        {section === "schemas" && <OrphanDiagrams users={users} />}
         {section === "donnees" && <DataSection isAdmin={isAdmin} />}
+        {section === "reprise" && isAdmin && <AtlasReprise />}
+        {section === "maintenance" && isAdmin && <MaintenanceSettings />}
         {section === "connexion" && (
           <div className="stack">
             <div className="set-h">
@@ -124,19 +134,25 @@ function Collect() {
   const setCollect = useStore((s) => s.setCollect);
   const notify = useStore((s) => s.notify);
   const [d, setD] = useState(db.settings?.collect?.deadline || "");
+  const [t, setT] = useState(db.settings?.collect?.target || "");
   const [r, setR] = useState(db.settings?.collect?.reviewSince || "");
-  const save = () => (setCollect({ deadline: d || undefined, reviewSince: r || undefined }), notify("Réglages de la collecte enregistrés"));
+  const save = () => (setCollect({ deadline: d || undefined, reviewSince: r || undefined, target: t || undefined }), notify("Réglages de la collecte enregistrés"));
   return (
     <div className="stack">
       <div className="set-h">
         <div>
           <h2>Collecte et revue</h2>
-          <p className="muted">Ce que les déclarants voient sur leur tableau de bord : l'échéance de la collecte, et la revue de leurs outils.</p>
+          <p className="muted">Ce que les déclarants voient sur leur tableau de bord : l'échéance de la collecte, et la revue de leurs outils. En dessous, le suivi des entretiens avec chaque direction.</p>
         </div>
       </div>
       <div className="card stack">
         <label className="row gap-s wrap">
-          <span className="lbl" style={{ minWidth: 220 }}>Fin de la collecte</span>
+          <span className="lbl" style={{ minWidth: 220 }}>Objectif</span>
+          <input type="date" value={t} onChange={(e) => setT(e.target.value)} />
+          <span className="muted small">Facultatif. Ex. le 24 décembre : affiché « objectif le 24, au plus tard le 31 ».</span>
+        </label>
+        <label className="row gap-s wrap">
+          <span className="lbl" style={{ minWidth: 220 }}>Fin de la collecte (au plus tard)</span>
           <input type="date" value={d} onChange={(e) => setD(e.target.value)} />
           <span className="muted small">Jours restants et avancement de leur direction.</span>
         </label>
@@ -156,6 +172,7 @@ function Collect() {
           )}
         </div>
       </div>
+      <InterviewTracker />
     </div>
   );
 }
@@ -280,11 +297,45 @@ function DataSection({ isAdmin }: { isAdmin: boolean }) {
             </>
           ) : (
             isAdmin && (
-              <ImportExport />
+              <>
+                <ExportForTest />
+                <ImportExport />
+              </>
             )
           )}
       </div>
     </div>
+  );
+}
+
+/** Export des données réelles, à charger dans la version de test (tests de niveau 2, décision du 15 décembre).
+ *  Le fichier reste sur le poste de l'administrateur ; l'export est inscrit au journal d'audit. */
+function ExportForTest() {
+  const db = useStore((s) => s.db);
+  const log = useStore((s) => s.log);
+  const notify = useStore((s) => s.notify);
+  const download = () => {
+    try {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([JSON.stringify({ ...db, audit: [] }, null, 2)], { type: "application/json" }));
+      a.download = `dynmapsi-donnees-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      log({ action: "modification", target: "Export des données pour la version de test", targetType: "export" });
+      notify("Export téléchargé : gardez-le sur votre poste");
+    } catch {
+      notify("Le navigateur a bloqué le téléchargement", "err");
+    }
+  };
+  return (
+    <Card title="Exporter les données pour la version de test">
+      <p className="muted small">
+        Pour vérifier une nouvelle version sur vos vraies fiches avant sa mise en ligne : téléchargez ce fichier, puis chargez-le dans la version de test (Paramètres → Données → Importer un fichier). Il contient toutes les fiches, coûts compris :
+        gardez-le sur votre poste et ne le transmettez pas. L'export est inscrit au journal d'audit.
+      </p>
+      <Btn icon="Download" onClick={download}>
+        Télécharger les données
+      </Btn>
+    </Card>
   );
 }
 
@@ -335,5 +386,114 @@ function ImportExport() {
       </div>
       {result && <p className="small mt-s">{result}</p>}
     </Card>
+  );
+}
+
+/** Parc & PRA et Arrivées masquées pour tous (point 54) ; données gardées, réaffichables ici */
+function PagesShown({ isAdmin }: { isAdmin: boolean }) {
+  const fleet = useStore((s) => s.fleetOn)();
+  const setFleet = useStore((s) => s.setFleet);
+  const notify = useStore((s) => s.notify);
+  const db = useStore((s) => s.db);
+  const n = Object.values(db.entities).filter((e) => e.type === "device" || e.type === "arrival" || e.type === "profile").length;
+  return (
+    <div className="stack">
+      <div className="set-h">
+        <div>
+          <h2>Pages affichées</h2>
+          <p className="muted">Les pages Parc & PRA et Arrivées sont masquées pour tout le monde depuis le 14 décembre. Leurs données restent en base et réapparaissent telles quelles si vous les réaffichez.</p>
+        </div>
+      </div>
+      <div className="card">
+        <div className="row gap">
+          <div className="grow">
+            <b>Parc & PRA et Arrivées</b>
+            <div className="muted small">
+              {fleet ? "Affichées" : "Masquées"} · {n} fiche(s) de matériel, profils de poste et arrivées conservées
+            </div>
+          </div>
+          <Btn kind={fleet ? undefined : "primary"} icon={fleet ? "EyeOff" : "Eye"} disabled={!isAdmin} onClick={() => (setFleet(!fleet), notify(fleet ? "Pages masquées" : "Pages réaffichées"))}>
+            {fleet ? "Masquer" : "Réafficher"}
+          </Btn>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Point 62 : un schéma dont le propriétaire a quitté l'entreprise (compte désactivé)
+ * reçoit un nouveau propriétaire. L'administrateur voit son nom, jamais son contenu.
+ */
+function OrphanDiagrams({ users }: { users: any[] }) {
+  const notify = useStore((s) => s.notify);
+  const transfer = useStore((s) => s.transferDiagram);
+  const db = useStore((s) => s.db);
+  const [rows, setRows] = useState<any[] | null>(null);
+  const [to, setTo] = useState<Record<string, string>>({});
+  const load = () => {
+    if (DEMO) {
+      const known = new Set(demoPeople().map((p) => p.username));
+      return setRows(db.diagrams.filter((d) => !d.owner || !known.has(d.owner)).map((d) => ({ id: d.id, name: d.name, kind: d.kind, ownerName: d.ownerName || d.owner, updatedAt: d.updatedAt })));
+    }
+    api.get("/api/diagrams-orphans").then(setRows, (e: any) => (setRows([]), notify(e.message, "err")));
+  };
+  React.useEffect(load, []);
+  const people = DEMO ? demoPeople().map((p) => ({ username: p.username, name: p.name })) : users.filter((u) => u.active && u.role !== "guest").map((u) => ({ username: u.username, name: u.display_name || u.username }));
+  return (
+    <div className="stack">
+      <div className="set-h">
+        <div>
+          <h2>Schémas à réattribuer</h2>
+          <p className="muted">Schémas dont le propriétaire n'a plus de compte actif. Désignez la personne qui en reprend la charge : elle en devient propriétaire. Vous ne voyez pas leur contenu.</p>
+        </div>
+      </div>
+      <div className="card">
+        {rows === null ? (
+          <p className="muted">Chargement…</p>
+        ) : !rows.length ? (
+          <p className="muted">Aucun schéma sans propriétaire actif.</p>
+        ) : (
+          <table className="tbl">
+            <thead>
+              <tr>
+                <th>Schéma</th>
+                <th>Type</th>
+                <th>Ancien propriétaire</th>
+                <th>Nouveau propriétaire</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.id}>
+                  <td>{r.name}</td>
+                  <td>{KIND_LABEL[(r.kind || "applicatif") as keyof typeof KIND_LABEL]}</td>
+                  <td>{r.ownerName || <span className="muted">inconnu</span>}</td>
+                  <td>
+                    <select aria-label={`Nouveau propriétaire de ${r.name}`} value={to[r.id] || ""} onChange={(e) => setTo((t) => ({ ...t, [r.id]: e.target.value }))}>
+                      <option value="">Choisir</option>
+                      {people.map((p) => (
+                        <option key={p.username} value={p.username}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </select>
+                  </td>
+                  <td>
+                    <Btn small disabled={!to[r.id]} onClick={async () => {
+                      const p = people.find((x) => x.username === to[r.id]);
+                      if (p && (await transfer(r.id, p.username, p.name))) (notify(`« ${r.name} » confié à ${p.name}`), load());
+                    }}>
+                      Réattribuer
+                    </Btn>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </div>
   );
 }

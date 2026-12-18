@@ -66,7 +66,15 @@ export type FieldType =
   | "url"
   | "money"
   | "alternatives"
-  | "handlers";
+  | "handlers"
+  /** Coût par société : [{ entity, amount }] ; le total devient le coût annuel estimé (point 44) */
+  | "costsplit"
+  /** Hébergement par société : [{ server, entities }] (point 47) */
+  | "hostsplit"
+  /** Durée en heures, saisie en heures ou en jours (point 78) */
+  | "duration"
+  /** Étiquettes libres (point 97) */
+  | "tags";
 
 export interface FieldDef {
   key: string;
@@ -83,7 +91,7 @@ export interface FieldDef {
   /** Champ obligatoire à la saisie */
   required?: boolean;
   /** Affiché seulement si la condition sur un autre champ est vraie */
-  showIf?: { key: string; in: string[] };
+  showIf?: { key: string; in?: string[]; notIn?: string[] };
   /** Tenu par l'application : ni saisi ni affiché dans la fiche */
   hidden?: boolean;
   /** Réservé à la DSI : masqué pour les déclarants */
@@ -214,6 +222,33 @@ export interface Diagram {
   published?: boolean;
   /** Vue générée en attente de conversion en éléments Excalidraw (ouverture dans le Studio) */
   pendingSkeleton?: any[];
+  /** Lot 3 : type de schéma (point 65) ; vue d'un schéma d'infrastructure */
+  kind?: DiagramKind;
+  infraView?: "logique" | "physique";
+  /** Droit de la personne connectée (envoyé par le serveur) */
+  access?: DiagramAccess;
+  ownerName?: string;
+  /** Partages : connus du seul propriétaire (point 60) */
+  shares?: DiagramShare[];
+  /** Compteur du serveur : refuse l'écrasement entre deux personnes (point 69) */
+  generation?: number;
+  /** Schéma d'infrastructure (lot 4) : le site, et le plan au format d'Atlas */
+  site?: string;
+  graph?: InfraGraph;
+}
+export interface InfraGraph {
+  nodes: { id: string; name: string; kind: string; ip: string; x: number; y: number; parent?: string; floor?: string; targetSite?: string }[];
+  links: { id: string; a: string; b: string; pa: string; pb: string; ia: string; ib: string; type: string; status: string; vlan: string; note: string }[];
+  nets: { id: string; cidr: string; vlan: string; name: string }[];
+  marks?: any[];
+  peerPositions?: { block: string; node: string; x: number; y: number }[];
+}
+export type DiagramKind = "applicatif" | "infrastructure";
+export type DiagramAccess = "owner" | "write" | "read";
+export interface DiagramShare {
+  kind: "user" | "unit" | "everyone";
+  principal: string;
+  level: "read" | "write";
 }
 
 export interface SavedView {
@@ -256,7 +291,7 @@ export interface DB {
   audit: AuditEntry[];
   customFields: Partial<Record<EntityType, FieldDef[]>>;
   /** Réglages des administrateurs (catalogue des types de matériel) */
-  settings?: { deviceCatalog?: any; collect?: { deadline?: string | null; reviewSince?: string | null } };
+  settings?: { deviceCatalog?: any; collect?: { deadline?: string | null; reviewSince?: string | null; target?: string | null }; modules?: { fleet?: boolean } };
   /** Administrateurs : personnes connectées sans accès (invités) */
   pendingAccess?: { id: number; display_name?: string; username: string; email?: string; access_request?: { need: string; direction?: string; note?: string; at: string } | null; last_login_at?: string }[];
   currentUser: string;

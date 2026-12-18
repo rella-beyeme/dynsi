@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { siegeDirections } from "../model/fields";
 import { byType, useStore } from "../model/store";
 import { orgUnits } from "../model/usage";
 import { solutionInUnit } from "../model/solution";
@@ -39,8 +40,10 @@ export default function Capacity() {
   const [unit, setUnit] = useState("");
   const mine = useMemo(() => {
     if (!unit) return null;
+    // « Dyneff siège » : les serveurs des solutions de toutes les directions du siège, sans les filiales
+    const scope = unit === "__siege" ? siegeDirections(db) : [unit];
     const ids = new Set<string>();
-    for (const a of byType(db, "application").filter((x) => solutionInUnit(db, x, unit))) {
+    for (const a of byType(db, "application").filter((x) => scope.some((u) => solutionInUnit(db, x, u)))) {
       for (const h of a.f.hostedOn || []) ids.add(h);
       for (const r of db.relations) if (r.kind === "hosted_on" && r.from === a.id) ids.add(r.to);
     }
@@ -64,9 +67,10 @@ export default function Capacity() {
           <p className="muted">Pour chaque serveur physique ou cluster : sa capacité, ce qui est alloué aux machines virtuelles, et ce qui reste avant de demander une nouvelle VM.</p>
           <select value={unit} onChange={(e) => setUnit(e.target.value)} title="Serveurs qui hébergent les solutions de cette direction ou de ce département" style={{ marginTop: 8 }}>
             <option value="">Toutes les directions</option>
+            <option value="__siege">Dyneff siège (sans les filiales)</option>
             {units.map((u) => (
               <option key={u.id} value={u.id}>
-                {u.depth ? "\u00a0\u00a0\u00a0\u00a0" : ""}
+                {"\u00a0\u00a0\u00a0\u00a0".repeat(u.depth)}
                 {u.name}
               </option>
             ))}

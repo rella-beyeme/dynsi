@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { unitLabel } from "../model/org";
 import { ReactFlow, Background, Controls, Handle, Position, MarkerType, useNodesState, useEdgesState, type Node, type Edge, type NodeProps } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { uid, useStore } from "../model/store";
@@ -34,8 +35,9 @@ const INDIRECT = "#d97706";
 
 function RefNode({ data }: NodeProps<Node<any>>) {
   const e = data.e;
+  const entities = useStore((s) => s.db.entities);
   const m = TYPES[e.type as EntityType];
-  const sub = e.type === "process" ? e.f.level : e.type === "infra" ? e.f.kind : e.type === "application" ? solTypeLabel(e.f) : e.type === "actor" ? e.f.kind : m.label;
+  const sub = e.type === "process" ? e.f.level : e.type === "infra" ? e.f.kind : e.type === "application" ? solTypeLabel(e.f) : e.type === "actor" ? unitLabel(entities, e) : m.label;
   return (
     <div className={`rnode ${data.dim ? "dim" : ""} ${data.focus ? "focus" : ""}`} style={{ borderColor: m.color, background: "#fff" }}>
       <Handle type="target" position={data.vertical ? Position.Top : Position.Left} />
@@ -285,7 +287,7 @@ export default function MapExplorer({ params, onOpen }: { params: Record<string,
     const v2 = { ...view, nodes: view.nodes.map((n) => ({ ...n, x: pos.get(n.id)?.x ?? n.x, y: pos.get(n.id)?.y ?? n.y })) };
     const id = uid("dgm");
     upsertDiagram({ id, name: title, elements: [], updatedAt: new Date().toISOString(), updatedBy: db.currentUser, revisions: [], pendingSkeleton: viewToSkeleton(v2) } as any);
-    notify("Schéma créé dans le Studio — chaque forme reste liée au référentiel");
+    notify("Schéma applicatif créé, privé : chaque forme reste liée au référentiel");
     go("studio", { id });
   };
   const mail = () => {
@@ -337,7 +339,7 @@ export default function MapExplorer({ params, onOpen }: { params: Record<string,
       <div className="page">
         <div className="ask">
           <button className="link" onClick={() => go("carto")}>
-            ← Autre question
+            ← Cartographie
           </button>
           <h1>{question!.q}</h1>
           <label className="ask-pick">
@@ -368,7 +370,7 @@ export default function MapExplorer({ params, onOpen }: { params: Record<string,
     <div className="mapx">
       <aside className="mapx-side">
         <button className="link" onClick={() => go("carto")}>
-          ← Autre question
+          ← Cartographie
         </button>
           {params.back && db.entities[params.back] && (
             <button className="link back-chip" onClick={() => onOpen(params.back)}>
@@ -450,7 +452,7 @@ export default function MapExplorer({ params, onOpen }: { params: Record<string,
         <div className="row gap-s wrap">
           {canDraw && (
             <Btn small kind="primary" icon="PenTool" onClick={toStudio} disabled={!view.nodes.length}>
-              Ouvrir dans le Studio
+              Ouvrir en schéma
             </Btn>
           )}
           <Btn small icon="SlidersHorizontal" onClick={() => setAdvanced(!advanced)}>

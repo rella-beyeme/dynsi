@@ -5,10 +5,20 @@ import "@excalidraw/excalidraw/index.css";
 import { uid, useStore } from "../model/store";
 import type { Diagram, DiagramRevision, Entity, EntityType } from "../model/types";
 import { TYPES } from "../model/schema";
-import { FONT, anchor, buildView, nodeSkeleton, sub, viewToSkeleton, wrapLabel } from "../model/graph";
+import { FONT, buildView, nodeSkeleton, sub, viewToSkeleton, wrapLabel } from "../model/graph";
 import { similarity } from "../model/discovery";
 import { Badge, Btn, Empty, EntityLink, Icon, Modal, fmtDate, openEntity } from "../ui/kit";
 import { go } from "../ui/nav";
+import { api } from "../api";
+import type { DiagramAccess, DiagramKind } from "../model/types";
+import { KIND_ICON, KIND_LABEL, canEditDiagram, seesInfra, shareSummary } from "../model/diagrams";
+import { ShareModal } from "../ui/ShareModal";
+import { DYNEFF_LIBRARY, drawioToSkeleton } from "../model/drawioImport";
+import { InfraEditor } from "./InfraEditor";
+import { ATLAS_TAG, AtlasImport } from "./AtlasImport";
+import { emptyGraph, siteOf } from "../model/infraPlan";
+import { AGENCE, STATION } from "../model/atlasModels";
+import { clonePlan, fromSiteEquipment } from "../model/infraNet";
 
 // Polices Excalidraw servies localement (aucun appel CDN)
 (window as any).EXCALIDRAW_ASSET_PATH = DEMO ? new URL("./", location.href).href : location.origin + "/";
@@ -31,77 +41,217 @@ const linkedIds = (els: readonly any[]) => [...new Set(live(els).map((e) => e.cu
 export default function Studio({ params }: { params: Record<string, string> }) {
   const db = useStore((s) => s.db);
   const upsertDiagram = useStore((s) => s.upsertDiagram);
-  const notify = useStore((s) => s.notify);
+  const reload = useStore((s) => s.diagramReload);
+  useStore((s) => s.db.currentUser);
+  const mine = useStore((s) => s.myDiagrams)();
 
-  // Schéma d'exemple au premier lancement
+  // Schéma d'exemple au premier lancement (démonstration)
   useEffect(() => {
-    if (DEMO && db.diagrams.length === 0 && (db.entities["pro-vente"] || db.entities["pro-fact-fourn"])) {
+    if (DEMO && db.diagrams.every((d) => d.id.startsWith("dgm-modele-")) && (db.entities["pro-vente"] || db.entities["pro-fact-fourn"])) {
       const focus = db.entities["pro-fact-fourn"] ? "pro-fact-fourn" : "pro-vente";
       const v = buildView(db, { mode: "urbanisation", focusId: focus, layers: ["process", "application", "infra"] });
-      upsertDiagram({ id: "dgm-exemple", name: `Outillage – ${db.entities[focus].name}`, description: "Généré depuis la vue d'urbanisation", elements: [], updatedAt: new Date().toISOString(), updatedBy: db.currentUser, revisions: [], published: true, pendingSkeleton: viewToSkeleton(v) } as any);
+      upsertDiagram({ id: "dgm-exemple", name: `Outillage – ${db.entities[focus].name}`, description: "Généré depuis la vue d'urbanisation", elements: [], updatedAt: new Date().toISOString(), updatedBy: db.currentUser, revisions: [], pendingSkeleton: viewToSkeleton(v) } as any);
     }
   }, []);
 
-  const me = useStore((s) => s.username)();
-  const visibleDiagrams = db.diagrams.filter((d) => d.published !== false || d.owner === me);
-  const current = visibleDiagrams.find((d) => d.id === params.id) || visibleDiagrams[0];
+  const [creating, setCreating] = useState(false);
+  const [atlas, setAtlas] = useState(false);
+  const current = mine.find((d) => d.id === params.id) || (params.id ? undefined : mine[0]);
   const canDraw = useStore((s) => s.canWrite("diagram"));
+  // Lien direct vers un schéma qui n'est pas partagé avec la personne (point 61)
+  if (params.id && !current)
+    return (
+      <div className="studio">
+        <DiagramList currentId="" onNew={() => setCreating(true)} onAtlas={() => setAtlas(true)} />
+        <NoAccess id={params.id} />
+        {creating && <NewDiagram onClose={() => setCreating(false)} />}
+        {atlas && <AtlasImport onClose={() => setAtlas(false)} />}
+      </div>
+    );
   if (!current)
     return (
       <div className="studio">
         <div className="grow">
           <Empty icon="PenTool" title="Aucun schéma pour l'instant">
-            Créez un schéma vierge, ou ouvrez une vue de « Cartographie » dans le Studio pour partir d'un schéma déjà relié au référentiel. Un nouveau schéma reste un brouillon personnel jusqu'à ce que vous le publiiez.
-            {canDraw && <div className="mt-m">
-              <Btn
-                kind="primary"
-                icon="Plus"
-                onClick={() => {
-                  const id = uid("dgm");
-                  upsertDiagram({ id, name: "Nouveau schéma", elements: [], updatedAt: new Date().toISOString(), updatedBy: db.currentUser, revisions: [] });
-                  go("studio", { id });
-                }}
-              >
-                Nouveau schéma
-              </Btn>
-            </div>}
+            Un schéma est privé : vous seul le voyez, jusqu'à ce que vous le partagiez. Partez d'une page vierge, ou ouvrez une vue de « Cartographie » en schéma pour garder chaque forme reliée au référentiel.
+            {canDraw && (
+              <div className="mt-m">
+                <Btn kind="primary" icon="Plus" onClick={() => setCreating(true)}>
+                  Nouveau schéma
+                </Btn>
+              </div>
+            )}
           </Empty>
         </div>
+        {creating && <NewDiagram onClose={() => setCreating(false)} />}
+        {atlas && <AtlasImport onClose={() => setAtlas(false)} />}
       </div>
     );
   return (
     <div className="studio">
-      <DiagramList currentId={current.id} />
-      <Editor key={current.id} diagram={current} />
+      <DiagramList currentId={current.id} onNew={() => setCreating(true)} onAtlas={() => setAtlas(true)} />
+      {(current.kind || "applicatif") === "infrastructure" ? <InfraEditor key={current.id} diagram={current} /> : <Editor key={`${current.id}:${reload[current.id] || 0}`} diagram={current} />}
+      {creating && <NewDiagram onClose={() => setCreating(false)} />}
+        {atlas && <AtlasImport onClose={() => setAtlas(false)} />}
     </div>
   );
 }
 
-function DiagramList({ currentId }: { currentId: string }) {
-  const db = useStore((s) => s.db);
+/** Lien direct sans accès : on dit à qui demander (point 61) */
+function NoAccess({ id }: { id: string }) {
+  const [owner, setOwner] = useState<string | null>(null);
+  const [missing, setMissing] = useState(false);
+  useEffect(() => {
+    if (DEMO) return setMissing(true);
+    api.get(`/api/diagrams/${encodeURIComponent(id)}/owner`).then((r: any) => setOwner(r.ownerName), () => setMissing(true));
+  }, [id]);
+  return (
+    <div className="grow">
+      <Empty icon="Lock" title={missing ? "Ce schéma n'existe pas ou n'est pas partagé avec vous" : "Ce schéma n'est pas partagé avec vous"}>
+        {owner ? (
+          <>
+            Demandez l'accès à son auteur : <b>{owner}</b>. Il pourra le partager avec vous en consultation ou en modification.
+          </>
+        ) : missing ? (
+          "Demandez l'accès à son auteur, ou vérifiez le lien."
+        ) : (
+          "Recherche de son auteur…"
+        )}
+      </Empty>
+    </div>
+  );
+}
+
+/** Choix du type à la création (point 65) */
+function NewDiagram({ onClose }: { onClose: () => void }) {
   const upsertDiagram = useStore((s) => s.upsertDiagram);
+  const db = useStore((s) => s.db);
+  const role = useStore((s) => s.role)();
+  const scopes = useStore((s) => s.scopes)();
+  const infraOk = seesInfra(role, scopes);
+  const [kind, setKind] = useState<DiagramKind>("applicatif");
+  const [view, setView] = useState<"logique" | "physique">("logique");
+  const [name, setName] = useState("");
+  const [site, setSite] = useState("");
+  const [startFrom, setStartFrom] = useState<"vide" | "agence" | "station" | "site">("vide");
+  const sites = useMemo(() => Object.values(db.entities).filter((e) => e.type === "site").sort((a, b) => a.name.localeCompare(b.name, "fr")), [db.entities]);
+  const create = () => {
+    if (kind === "infrastructure" && !site) return;
+    const id = uid("dgm");
+    const siteName = db.entities[site]?.name;
+    upsertDiagram({ id, name: name.trim() || (kind === "applicatif" ? "Nouveau schéma applicatif" : `Plan ${view} : ${siteName}`), kind, infraView: kind === "infrastructure" ? view : undefined, site: kind === "infrastructure" ? site : undefined, ...(kind === "infrastructure" ? { graph: startFrom === "agence" ? clonePlan(AGENCE) : startFrom === "station" ? clonePlan(STATION) : startFrom === "site" ? fromSiteEquipment(db, site) : emptyGraph() } : {}), elements: [], updatedAt: new Date().toISOString(), updatedBy: db.currentUser, revisions: [] });
+    onClose();
+    go("studio", { id });
+  };
+  return (
+    <Modal title="Nouveau schéma" onClose={onClose}>
+      <div className="stack">
+        <label className="field">
+          <span className="lbl">Nom</span>
+          <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Ex. Facturation fournisseurs, Réseau de Montpellier" />
+        </label>
+        <div className="kind-pick" role="radiogroup" aria-label="Type de schéma">
+          <button role="radio" aria-checked={kind === "applicatif"} className={kind === "applicatif" ? "on" : ""} onClick={() => setKind("applicatif")}>
+            <Icon name="Workflow" />
+            <b>Schéma applicatif</b>
+            <span className="muted small">Les solutions, leurs échanges et leurs dépendances, reliés au référentiel.</span>
+          </button>
+          <button role="radio" aria-checked={kind === "infrastructure"} disabled={!infraOk} className={kind === "infrastructure" ? "on" : ""} onClick={() => setKind("infrastructure")} title={infraOk ? undefined : "Réservé aux personnes qui ont accès à la page Infrastructure"}>
+            <Icon name="Network" />
+            <b>Schéma d'infrastructure</b>
+            <span className="muted small">{infraOk ? "Sites, équipements, liaisons et adressage." : "Réservé aux personnes qui ont accès à la page Infrastructure."}</span>
+          </button>
+        </div>
+        {kind === "infrastructure" && (
+          <label className="field">
+            <span className="lbl">Site dont c'est le plan</span>
+            <select value={site} onChange={(e) => setSite(e.target.value)} aria-label="Site">
+              <option value="">Choisir un site</option>
+              {sites.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.name}
+                </option>
+              ))}
+            </select>
+            {!sites.length && <span className="muted small">Aucun site dans le référentiel : créez d'abord la fiche du site (Référentiel SI, onglet Sites).</span>}
+          </label>
+        )}
+        {kind === "infrastructure" && (
+          <>
+            <div className="lbl small">Vue</div>
+            <div className="nd-cards" role="radiogroup" aria-label="Vue">
+              {(
+                [
+                  ["logique", "GitFork", "Logique", "Qui est relié à quoi : accès, pare-feu, commutateurs, VLAN, adresses."],
+                  ["physique", "Server", "Physique", "Où sont les équipements : étages, baies, câbles sortants."],
+                ] as const
+              ).map(([v, icon, t, d]) => (
+                <button key={v} role="radio" aria-checked={view === v} className={view === v ? "on" : ""} onClick={() => setView(v)}>
+                  <Icon name={icon} />
+                  <b>{t}</b>
+                  <span className="muted small">{d}</span>
+                </button>
+              ))}
+            </div>
+            <div className="lbl small">Point de départ</div>
+            <div className="nd-cards four" role="radiogroup" aria-label="Point de départ">
+              {(
+                [
+                  ["agence", "Store", "Plan type agence", "Le modèle de Valentin : à adapter au site."],
+                  ["station", "Fuel", "Plan type station-service", "Le modèle de Valentin : à adapter au site."],
+                  ["site", "ListChecks", "Les équipements du site", site ? `${Object.values(db.entities).filter((e) => e.type === "infra" && e.f.status !== "Décommissionné" && siteOf(db, e) === site).length} fiche(s) du référentiel posées sur le plan.` : "Les fiches du référentiel rattachées au site."],
+                  ["vide", "Square", "Plan vide", "Vous posez tout vous-même."],
+                ] as const
+              ).map(([v, icon, t, d]) => (
+                <button key={v} role="radio" aria-checked={startFrom === v} className={startFrom === v ? "on" : ""} onClick={() => setStartFrom(v)}>
+                  <Icon name={icon} />
+                  <b>{t}</b>
+                  <span className="muted small">{d}</span>
+                </button>
+              ))}
+            </div>
+            {(startFrom === "agence" || startFrom === "station") && <p className="muted small">Les équipements du modèle deviendront des fiches du site à l'enregistrement du plan. Retirez ceux qui n'existent pas sur place.</p>}
+          </>
+        )}
+        <p className="muted small">Le schéma est privé : vous seul le voyez. Vous pourrez ensuite le partager, en consultation ou en modification.</p>
+        <div className="row gap-s" style={{ justifyContent: "flex-end" }}>
+          <Btn onClick={onClose}>Annuler</Btn>
+          <Btn kind="primary" icon="Plus" onClick={create} disabled={kind === "infrastructure" && !site}>
+            Créer
+          </Btn>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+function DiagramList({ currentId, onNew, onAtlas }: { currentId: string; onNew: () => void; onAtlas: () => void }) {
+  const role = useStore((s) => s.role)();
+  const scopes = useStore((s) => s.scopes)();
   const del = useStore((s) => s.deleteDiagram);
   const canDraw = useStore((s) => s.canWrite("diagram"));
-  const isDsi = useStore((s) => s.isDsi)();
-  const me = useStore((s) => s.username)();
+  const all = useStore((s) => s.myDiagrams)();
+  useStore((s) => s.db.diagrams);
   const [armed, setArmed] = useState<string>();
-  const drafts = db.diagrams.filter((d) => d.published === false && d.owner === me);
-  const published = db.diagrams.filter((d) => d.published !== false);
-  const item = (d: Diagram) => {
+  const mine = all.filter((d) => d.access === "owner");
+  const shared = all.filter((d) => d.access !== "owner");
+  const item = (d: Diagram & { access: DiagramAccess }) => {
     const last = d.revisions[d.revisions.length - 1];
-    const deletable = isDsi || (d.published === false && d.owner === me);
+    const k = d.kind || "applicatif";
     return (
       <li key={d.id} className={d.id === currentId ? "on" : ""}>
         <button className="grow" onClick={() => go("studio", { id: d.id })}>
-          <Icon name={d.published === false ? "Pencil" : "FileImage"} size={14} />
+          <Icon name={KIND_ICON[k]} size={14} />
           <span className="grow">
             {d.name}
             <span className="muted small block">
-              {linkedIds(d.elements).length} objets liés · {last ? `v${last.n} ${last.status}` : "aucune version"}
+              {d.access === "owner" ? ((d.shares || []).length ? "partagé" : "privé") : `de ${d.ownerName || d.owner || "?"} · ${d.access === "write" ? "modification" : "consultation"}`}
+              {" · "}
+              {last ? `v${last.n} ${last.status}` : (d.description || "").startsWith(ATLAS_TAG) ? "importé d'Atlas" : "aucune version"}
             </span>
           </span>
         </button>
-        {d.id === currentId && deletable && (
+        {d.id === currentId && d.access === "owner" && (
           <button className={`icon-btn sm ${armed === d.id ? "danger" : ""}`} title={armed === d.id ? "Cliquer à nouveau pour supprimer" : "Supprimer"} onClick={() => (armed === d.id ? (del(d.id), go("studio")) : setArmed(d.id))}>
             <Icon name={armed === d.id ? "Check" : "Trash2"} size={13} />
           </button>
@@ -112,33 +262,25 @@ function DiagramList({ currentId }: { currentId: string }) {
   return (
     <aside className="studio-list">
       {canDraw && (
-        <Btn
-          small
-          kind="primary"
-          icon="Plus"
-          onClick={() => {
-            const id = uid("dgm");
-            upsertDiagram({ id, name: "Nouveau schéma", elements: [], updatedAt: new Date().toISOString(), updatedBy: db.currentUser, revisions: [] });
-            go("studio", { id });
-          }}
-        >
+        <Btn small kind="primary" icon="Plus" onClick={onNew}>
           Nouveau schéma
         </Btn>
       )}
-      {drafts.length > 0 && (
-        <>
-          <div className="group-t mt-s">Mes brouillons</div>
-          <ul>{drafts.map(item)}</ul>
-        </>
+      {canDraw && seesInfra(role, scopes) && (
+        <Btn small icon="Upload" onClick={onAtlas}>
+          Importer des plans Atlas
+        </Btn>
       )}
-      <div className="group-t mt-s">Schémas publiés</div>
-      {published.length ? <ul>{published.map(item)}</ul> : <p className="muted small">Aucun schéma publié pour l'instant.</p>}
-      <p className="muted small">Un brouillon n'est visible que de vous. Publiez-le pour le rendre visible de tous. Depuis « Cartographie », « Ouvrir dans le Studio » crée un brouillon lié au référentiel.</p>
+      <div className="group-t mt-s">Mes schémas</div>
+      {mine.length ? <ul>{mine.map(item)}</ul> : <p className="muted small">Aucun.</p>}
+      <div className="group-t mt-s">Partagés avec moi</div>
+      {shared.length ? <ul>{shared.map(item)}</ul> : <p className="muted small">Personne ne vous a encore partagé de schéma.</p>}
+      <p className="muted small">Un schéma est privé : vous seul le voyez. « Partager » l'ouvre à des personnes, une direction ou un département, une équipe, ou tout le monde.</p>
     </aside>
   );
 }
 
-function Editor({ diagram }: { diagram: Diagram & { pendingSkeleton?: any[] } }) {
+function Editor({ diagram }: { diagram: Diagram & { pendingSkeleton?: any[]; access?: DiagramAccess } }) {
   const db = useStore((s) => s.db);
   const upsertDiagram = useStore((s) => s.upsertDiagram);
   const upsert = useStore((s) => s.upsertEntity);
@@ -148,15 +290,29 @@ function Editor({ diagram }: { diagram: Diagram & { pendingSkeleton?: any[] } })
   const [api, setApi] = useState<any>(null);
   const me = useStore((s) => s.username)();
   const isDsi = useStore((s) => s.isDsi)();
-  const publish = useStore((s) => s.publishDiagram);
-  const isDraft = diagram.published === false;
-  // Un brouillon ne se modifie que par son auteur ; un lecteur ne dessine pas
-  const canDraw = useStore((s) => s.canWrite("diagram")) && (!isDraft || !diagram.owner || diagram.owner === me);
+  // Propriétaire ou partagé en modification (points 59, 60)
+  const canDraw = useStore((s) => s.canWrite("diagram")) && canEditDiagram(diagram.access);
   const [els, setEls] = useState<readonly any[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
   const [saved, setSaved] = useState<"ok" | "pending">("ok");
   const [side, setSide] = useState<"objets" | "coherence">("objets");
-  const [modal, setModal] = useState<null | "version" | "history" | "import">(null);
+  // Panneau « Référentiel · Cohérence » replié par défaut, à déplier (17 décembre) ; le choix est gardé dans le navigateur
+  const [sideOpen, setSideOpenState] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("dynmapsi.studio.panneau") === "ouvert";
+    } catch {
+      return false;
+    }
+  });
+  const setSideOpen = (v: boolean) => {
+    setSideOpenState(v);
+    try {
+      localStorage.setItem("dynmapsi.studio.panneau", v ? "ouvert" : "replie");
+    } catch {
+      /* stockage indisponible */
+    }
+  };
+  const [modal, setModal] = useState<null | "version" | "history" | "import" | "share">(null);
   const [name, setName] = useState(diagram.name);
   const wrap = useRef<HTMLDivElement>(null);
   const timer = useRef<any>();
@@ -164,7 +320,14 @@ function Editor({ diagram }: { diagram: Diagram & { pendingSkeleton?: any[] } })
   diagRef.current = diagram;
 
   const initial = useMemo(
-    () => ({ elements: diagram.elements, appState: { viewBackgroundColor: "#ffffff", currentItemFontFamily: 6, currentItemRoughness: 0, gridModeEnabled: false }, files: diagram.files || {}, scrollToContent: true }),
+    () => ({
+      elements: diagram.elements,
+      // Le meilleur de draw.io dans Excalidraw : trait net, connecteurs à angles droits, formes de la légende Dyneff
+      appState: { viewBackgroundColor: "#ffffff", currentItemFontFamily: 2, currentItemRoughness: 0, currentItemArrowType: "elbow", currentItemRoundness: "sharp", gridModeEnabled: false },
+      files: diagram.files || {},
+      scrollToContent: true,
+      libraryItems: DYNEFF_LIBRARY.map(([name, sk], i) => ({ id: `dyneff-${i}`, status: "published", name, created: 1, elements: convertToExcalidrawElements(sk as any) })),
+    }),
     []
   );
   useEffect(() => setEls(initial.elements), []);
@@ -378,16 +541,21 @@ function Editor({ diagram }: { diagram: Diagram & { pendingSkeleton?: any[] } })
           onChange={(e) => setName(e.target.value)}
           onBlur={() => name !== diagram.name && upsertDiagram({ ...diagram, name })}
         />
-        {isDraft ? <Badge color="#7c3aed">brouillon personnel</Badge> : <Badge color="#018752">publié</Badge>}
+        <Badge color="#64748b">{KIND_LABEL[diagram.kind || "applicatif"]}{diagram.infraView ? ` · ${diagram.infraView}` : ""}</Badge>
+        {diagram.access === "owner" ? (
+          <Badge color={(diagram.shares || []).length ? "#0e7490" : "#7c3aed"}>{(diagram.shares || []).length ? "partagé" : "privé"}</Badge>
+        ) : (
+          <Badge color="#0e7490">de {diagram.ownerName || diagram.owner} · {diagram.access === "write" ? "modification" : "consultation"}</Badge>
+        )}
         {last && <Badge color={last.status === "Validée" ? "#018752" : "#64748b"}>v{last.n} · {last.status}</Badge>}
         <span className={`save-ind ${saved}`}>
           <Icon name={saved === "ok" ? "CloudCheck" : "CloudUpload"} size={14} />
           {saved === "ok" ? "Enregistré" : "Enregistrement…"}
         </span>
         <span className="grow" />
-        {isDraft && (diagram.owner === me || isDsi) && (
-          <Btn small kind="primary" icon="Send" title="Le schéma devient visible de tous" onClick={() => (publish(diagram.id), notify("Schéma publié : il est visible de tous"))}>
-            Publier
+        {diagram.access === "owner" && (
+          <Btn small kind="primary" icon="Share2" title={shareSummary(diagram.shares)} onClick={() => setModal("share")}>
+            Partager
           </Btn>
         )}
         <Btn small icon="History" onClick={() => setModal("history")}>
@@ -426,13 +594,32 @@ function Editor({ diagram }: { diagram: Diagram & { pendingSkeleton?: any[] } })
             </MainMenu>
           </Excalidraw>
         </div>
+        {!sideOpen && (
+          <div className="studio-side-tabs">
+            <button type="button" title="Déplier : objets du référentiel à glisser sur le schéma" onClick={() => (setSide("objets"), setSideOpen(true))}>
+              <Icon name="Library" size={16} />
+              <span>Référentiel</span>
+            </button>
+            <button type="button" title="Déplier : cohérence entre le dessin et le référentiel" onClick={() => (setSide("coherence"), setSideOpen(true))}>
+              <Icon name="ShieldCheck" size={16} />
+              <span>Cohérence</span>
+              {issues > 0 && <span className="nav-badge">{issues}</span>}
+            </button>
+          </div>
+        )}
+        {sideOpen && (
         <aside className="studio-side">
-          <div className="seg small">
+          <div className="row gap-s">
+          <div className="seg small grow">
             <button className={side === "objets" ? "on" : ""} onClick={() => setSide("objets")}>
               <Icon name="Library" size={14} /> Référentiel
             </button>
             <button className={side === "coherence" ? "on" : ""} onClick={() => setSide("coherence")}>
               <Icon name="ShieldCheck" size={14} /> Cohérence {issues > 0 && <span className="nav-badge">{issues}</span>}
+            </button>
+          </div>
+            <button type="button" className="icon-btn" title="Replier le panneau" aria-label="Replier le panneau" onClick={() => setSideOpen(false)}>
+              <Icon name="ChevronRight" size={16} />
             </button>
           </div>
           {selEnt && (
@@ -451,8 +638,10 @@ function Editor({ diagram }: { diagram: Diagram & { pendingSkeleton?: any[] } })
           )}
           {side === "objets" ? <Palette onInsert={insert} onEco={insertEcosystem} linked={check.linked} readOnly={!canDraw} /> : <Coherence check={check} db={db} onSync={syncLabels} onAutoLink={autoLink} onCreate={createFromArrow} api={api} readOnly={!canDraw} />}
         </aside>
+        )}
       </div>
       {modal === "version" && <VersionModal onClose={() => setModal(null)} onSave={createVersion} linked={check.linked.length} issues={issues} />}
+      {modal === "share" && <ShareModal diagram={diagram} onClose={() => setModal(null)} />}
       {modal === "history" && <HistoryModal diagram={diagram} onClose={() => setModal(null)} onRestore={restore} onStatus={setRevStatus} />}
       {modal === "import" && (
         <ImportDrawio
@@ -632,7 +821,7 @@ function Coherence({ check, db, onSync, onAutoLink, onCreate, api, readOnly }: a
   );
 }
 
-function VersionModal({ onClose, onSave, linked, issues }: { onClose: () => void; onSave: (c: string, s: DiagramRevision["status"]) => void; linked: number; issues: number }) {
+export function VersionModal({ onClose, onSave, linked, issues }: { onClose: () => void; onSave: (c: string, s: DiagramRevision["status"]) => void; linked: number; issues: number }) {
   const [comment, setComment] = useState("");
   const [status, setStatus] = useState<DiagramRevision["status"]>("Brouillon");
   return (
@@ -670,7 +859,7 @@ function VersionModal({ onClose, onSave, linked, issues }: { onClose: () => void
   );
 }
 
-function HistoryModal({ diagram, onClose, onRestore, onStatus }: { diagram: Diagram; onClose: () => void; onRestore: (r: DiagramRevision) => void; onStatus: (n: number, s: DiagramRevision["status"]) => void }) {
+export function HistoryModal({ diagram, onClose, onRestore, onStatus }: { diagram: Diagram; onClose: () => void; onRestore: (r: DiagramRevision) => void; onStatus: (n: number, s: DiagramRevision["status"]) => void }) {
   const db = useStore((s) => s.db);
   const revs = [...diagram.revisions].reverse();
   return (
@@ -740,76 +929,8 @@ function HistoryModal({ diagram, onClose, onRestore, onStatus }: { diagram: Diag
 }
 
 // ---------------------------------------------------------------------
-// Import d'un fichier .drawio (reprise des schémas DynDraw existants)
+// Import d'un fichier .drawio : voir model/drawioImport.ts
 // ---------------------------------------------------------------------
-async function inflate(b64: string) {
-  const bin = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-  const ds = new (window as any).DecompressionStream("deflate-raw");
-  const out = await new Response(new Blob([bin]).stream().pipeThrough(ds)).text();
-  return decodeURIComponent(out);
-}
-
-export async function drawioToSkeleton(xml: string, ox = 0, oy = 0): Promise<any[]> {
-  const doc = new DOMParser().parseFromString(xml, "text/xml");
-  let model = doc.querySelector("mxGraphModel");
-  if (!model) {
-    const d = doc.querySelector("diagram");
-    if (!d?.textContent?.trim()) throw new Error("Aucun diagramme trouvé dans le fichier");
-    const inner = await inflate(d.textContent.trim());
-    model = new DOMParser().parseFromString(inner, "text/xml").querySelector("mxGraphModel");
-  }
-  if (!model) throw new Error("Format draw.io non reconnu");
-  const cells = [...model.querySelectorAll("mxCell")];
-  const strip = (s: string) => {
-    const t = document.createElement("div");
-    t.innerHTML = s.replace(/<br\s*\/?>/gi, "\n");
-    return (t.textContent || "").trim();
-  };
-  const sk: any[] = [];
-  const ids = new Set<string>();
-  const rects = new Map<string, { x: number; y: number; w: number; h: number }>();
-  for (const c of cells) {
-    if (c.getAttribute("vertex") !== "1") continue;
-    const g = c.querySelector("mxGeometry");
-    if (!g) continue;
-    const style = c.getAttribute("style") || "";
-    const x = ox + Number(g.getAttribute("x") || 0), y = oy + Number(g.getAttribute("y") || 0), w = Number(g.getAttribute("width") || 120), h = Number(g.getAttribute("height") || 60);
-    const val = strip(c.getAttribute("value") || "");
-    const id = `dio-${c.getAttribute("id")}`;
-    ids.add(id);
-    rects.set(id, { x, y, w, h });
-    const fill = /fillColor=(#[0-9a-fA-F]{6})/.exec(style)?.[1];
-    const stroke = /strokeColor=(#[0-9a-fA-F]{6})/.exec(style)?.[1];
-    if (style.startsWith("text;")) {
-      sk.push({ type: "text", id, x, y, text: val || " ", fontSize: 14, fontFamily: FONT });
-      continue;
-    }
-    sk.push({
-      type: /ellipse/.test(style) ? "ellipse" : /rhombus/.test(style) ? "diamond" : "rectangle",
-      id,
-      x,
-      y,
-      width: w,
-      height: h,
-      backgroundColor: fill || "transparent",
-      strokeColor: stroke || "#1e293b",
-      fillStyle: "solid",
-      roughness: 0,
-      roundness: /rounded=1/.test(style) ? { type: 3 } : null,
-      label: val ? { text: val, fontSize: 14, fontFamily: FONT } : undefined,
-    });
-  }
-  for (const c of cells) {
-    if (c.getAttribute("edge") !== "1") continue;
-    const s = `dio-${c.getAttribute("source")}`, t = `dio-${c.getAttribute("target")}`;
-    if (!ids.has(s) || !ids.has(t)) continue;
-    const val = strip(c.getAttribute("value") || "");
-    const [sx, sy, ex, ey] = anchor(rects.get(s)!, rects.get(t)!);
-    sk.push({ type: "arrow", x: sx, y: sy, width: Math.abs(ex - sx), height: Math.abs(ey - sy), points: [[0, 0], [ex - sx, ey - sy]], start: { id: s }, end: { id: t }, roughness: 0, strokeColor: "#475569", label: val ? { text: val, fontSize: 12, fontFamily: FONT } : undefined });
-  }
-  return sk;
-}
-
 function ImportDrawio({ onClose, onImport }: { onClose: () => void; onImport: (sk: any[]) => void }) {
   const [err, setErr] = useState<string>();
   const sample = `<mxfile><diagram name="Exemple"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/><mxCell id="a" value="ERP Sage X3" style="rounded=1;fillColor=#dae8fc;" vertex="1" parent="1"><mxGeometry x="40" y="40" width="160" height="60" as="geometry"/></mxCell><mxCell id="b" value="Power BI" style="rounded=1;fillColor=#d5e8d4;" vertex="1" parent="1"><mxGeometry x="320" y="40" width="160" height="60" as="geometry"/></mxCell><mxCell id="c" value="Portail fioul" style="rounded=1;" vertex="1" parent="1"><mxGeometry x="40" y="200" width="160" height="60" as="geometry"/></mxCell><mxCell id="e1" value="SQL" edge="1" parent="1" source="a" target="b"><mxGeometry relative="1" as="geometry"/></mxCell><mxCell id="e2" edge="1" parent="1" source="c" target="a"><mxGeometry relative="1" as="geometry"/></mxCell></root></mxGraphModel></diagram></mxfile>`;
@@ -827,7 +948,7 @@ function ImportDrawio({ onClose, onImport }: { onClose: () => void; onImport: (s
   return (
     <Modal title="Importer un schéma draw.io (.drawio / .xml)" onClose={onClose}>
       <div className="stack">
-        <p className="muted">Reprise des schémas existants (DynDraw, draw.io desktop). Formes, libellés, couleurs et connecteurs sont convertis ; le rattachement au référentiel se fait ensuite en un clic.</p>
+        <p className="muted">Reprise des schémas existants (DynDraw, draw.io desktop) : toutes les pages, les zones en pointillé, les formes et leurs couleurs, les tailles de texte, les connecteurs avec leurs coudes et leurs libellés. Le rattachement au référentiel se fait ensuite en un clic.</p>
         <input type="file" accept=".drawio,.xml" onChange={async (e) => e.target.files?.[0] && run(await e.target.files[0].text())} />
         <Btn icon="FlaskConical" onClick={() => run(sample)}>
           Essayer avec un exemple

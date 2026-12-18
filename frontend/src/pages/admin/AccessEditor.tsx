@@ -111,9 +111,9 @@ export function PageRights({ value, onChange, fromGroups }: { value: Scopes; onC
 /** Ce que la personne verra dans le menu, pour ce rôle et ces droits */
 export function WillSee({ role, scopes }: { role: string; scopes: Scopes }) {
   const eff = role === "declarant" ? mergeScopes(scopes.solutions ? {} : { solutions: "write" }, scopes) : {};
-  const items = navFor(role as any, eff);
+  const items = navFor(role as any, eff, useStore.getState().fleetOn());
   const ids = new Set(items.map((n) => n.id));
-  const all = navFor("superadmin" as any, {});
+  const all = navFor("superadmin" as any, {}, useStore.getState().fleetOn());
   if (role === "guest") return <p className="small muted">Seulement la page d'attente : « un administrateur va vous donner vos droits ».</p>;
   return (
     <ul className="willsee">
@@ -160,7 +160,7 @@ export function OrgSelect({ value, onChange, placeholder = "Aucun rattachement" 
       <option value="">{placeholder}</option>
       {units.map((u) => (
         <option key={u.id} value={u.id}>
-          {u.depth ? "    " : ""}
+          {"\u00a0\u00a0\u00a0\u00a0".repeat(u.depth)}
           {u.name}
         </option>
       ))}

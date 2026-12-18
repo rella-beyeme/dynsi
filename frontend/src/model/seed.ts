@@ -5,6 +5,7 @@
 // =====================================================================
 import type { DB, Entity, EntityType, Relation, RelationKind, DiscoveryItem, Assessment } from "./types";
 import { orgEntities, dirId, teamId, companyId, applyOrgRef } from "./org";
+import { atlasModelDiagrams } from "./atlasModels";
 
 const NOW = "2026-11-20T09:00:00.000Z";
 const entities: Record<string, Entity> = {};
@@ -24,6 +25,7 @@ E("site-dc1", "site", "Datacenter principal DC1", { kind: "Datacenter", city: "M
 E("site-dc2", "site", "Salle de secours DC2", { kind: "Datacenter", city: "Nîmes", country: "France" });
 E("site-depot-a", "site", "Dépôt pétrolier A", { kind: "Dépôt pétrolier", city: "Occitanie", country: "France" });
 E("site-stations", "site", "Réseau stations-service (modèle)", { kind: "Station-service", country: "France", count: 100 });
+E("site-agences", "site", "Réseau agences (modèle)", { kind: "Agence", country: "France" });
 E("site-es", "site", "Filiale Espagne – Barcelone", { kind: "Agence", city: "Barcelone", country: "Espagne" });
 E("site-azure", "site", "Cloud Azure France Central", { kind: "Cloud", country: "UE" });
 
@@ -336,7 +338,7 @@ export function buildSeed(): DB {
       "ven-telemesure": ["Partiel", "Non", "Non", "Partiel", "Non", "Partiel", "Oui", "Non", "Non", "Partiel"].map((a, i) => ({ questionId: `q${i + 1}`, answer: a as any })),
       "ven-cloud": ["Oui", "Oui", "Oui", "Oui", "Oui", "Oui", "Oui", "Oui", "Partiel", "Oui"].map((a, i) => ({ questionId: `q${i + 1}`, answer: a as any })),
     },
-    diagrams: [],
+    diagrams: atlasModelDiagrams("Rémi (Méthodes & Process)", NOW),
     views: [
       { id: "view-1", name: "Écosystème ERP", mode: "ecosysteme", focusId: "app-erp", depth: 1, layers: ["process", "application", "infra", "data"], createdBy: "Équipe Applications", createdAt: NOW },
       { id: "view-2", name: "Impact – panne du cluster DC1", mode: "impact", focusId: "inf-vsphere", depth: 4, layers: ["process", "application", "infra", "actor"], createdBy: "Équipe Infrastructure", createdAt: NOW },

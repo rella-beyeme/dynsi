@@ -443,6 +443,63 @@ L'ancien rôle « Équipe infrastructure » est converti automatiquement en déc
 
 Chaque création de compte, réinitialisation, changement de mot de passe, erreur et verrouillage est inscrit au journal d'audit.
 
+## Mise à jour du 16 décembre 2026 (points 85 à 112 : Détail, Rémi, Services Support)
+
+- **Collecte** :
+  - l'essentiel devient : qui l'utilise, son coût et sa dépendance (criticité, demandée dès l'étape Coût) ; la solution de repli est facultative ;
+  - le nom d'une solution ne change plus après sa déclaration, sauf par un administrateur ; l'ancien nom reste trouvable (« Anciens noms ou autres noms ») ;
+  - nouveau type « Plateforme publique (service de l'État) » : les questions sans objet sont masquées ; coût « à l'acte » (prix × nombre par an) ; « Sans licence » ;
+  - « Payée par » : « Refacturée par une autre direction » (non comptée deux fois dans Coûts) ; coût réparti par société ou par direction ;
+  - questions et aides revues : qui en répond, qui administre, engagement, nommage (Gescom plutôt qu'AS400, SharePoint et Excel par fonction), criticité, sécurité des sites externes, fréquence d'utilisation, échéance réglementaire (reprise dans Conformité) ;
+  - réseaux commerciaux (Détail, Retail, Wholesale) en un clic dans « Qui l'utilise » ;
+  - accueil du déclarant : objectif et date limite de la collecte, outils communs déjà recensés, vérification rapide (« ma direction l'utilise aussi »), demande d'accès pour un collègue, validée par un administrateur dans Accès préparés ;
+  - effectif des sociétés et coût par salarié et par mois dans Coûts.
+- **Référentiel** : étiquettes, filtre par étiquette, regroupement de fiches sous une solution mère (DSI).
+- **Carte par périmètre** (ex-« Carte d'une direction ») : plusieurs directions, services, sociétés ou étiquettes ; liens hors périmètre résumés ; « Créer un schéma » en fait une copie modifiable.
+- Migration 013 (demandes d'accès des référents). Organigramme de décembre 2026 vérifié : même structure que le référentiel en place.
+
+## Mise à jour du 15 décembre 2026 (lots 2, 3 et 4)
+
+- **Suivi de la collecte (lot 2)** :
+  - Référentiel : onglets « Solutions métier », « Outils IT (DSI) », « Toutes » et « À compléter par la DSI » (fiches de la collecte sans hébergement, sécurité ou PRA). Le classement se règle sur la fiche (champ DSI « Classement dans le référentiel ») ; vide, il est déduit (socle IT, sécurité, brique technique) ;
+  - bilan de la collecte par direction sur le tableau de bord, en CSV ou à imprimer ;
+  - Parc & PRA et Arrivées masqués pour tous ; données gardées, réaffichables dans Paramètres → Pages affichées.
+- **Schémas (lot 3)** : la page s'appelle « Schémas ». Un schéma est privé ; son propriétaire le partage (personnes, direction ou département, équipe, tout le monde ; consultation ou modification), le transfère ou le supprime. Les administrateurs ne voient pas les schémas des autres ; ils réattribuent ceux des comptes désactivés (Paramètres → Schémas à réattribuer).
+  **À la mise à jour, les schémas publiés redeviennent privés à leur auteur** (migration 011). Prévenez les auteurs de repartager ce qu'ils veulent.
+- **Schémas d'infrastructure (lot 4)** : l'éditeur de plans d'Atlas, repris dans DynMapSI (plan par site, liaisons avec ports, IP, VLAN, page Adressage, blocs, liens vers un autre site, export et import draw.io, PDF). Réservés aux personnes qui ont accès à la page Infrastructure. Chaque équipement ajouté sur un plan devient une fiche du référentiel ; les liaisons comptent dans l'analyse d'impact.
+- **Copie de secours chiffrée hors du serveur** : voir ci-dessous.
+
+### Copie de secours chiffrée (points 55 et 72)
+
+Elle contient toute la base, schémas d'infrastructure compris. Elle est chiffrée pour une clé dont seule la partie publique est sur le serveur : une copie volée ne se lit pas sans la clé privée.
+
+1. **Sur un poste de confiance** (pas sur le serveur), créez la paire de clés ; la phrase de passe est demandée :
+   ```bash
+   ./scripts/copie-secours.sh cle
+   ```
+   Rangez `dynmapsi-secours-prive.pem` et sa phrase de passe dans le coffre-fort des personnes autorisées. Ne l'envoyez pas par e-mail.
+2. **Sur le serveur**, déposez seulement la clé publique et réglez la destination :
+   ```bash
+   mkdir -p /opt/dynsi/secours && chmod 700 /opt/dynsi/secours
+   # copier dynmapsi-secours-public.pem dans /opt/dynsi/secours/
+   nano /opt/dynsi/.env     # SECOURS_CLE_PUBLIQUE, SECOURS_DEST (partage réseau monté), SECOURS_JOURS
+   ./scripts/copie-secours.sh faire     # essai
+   ./scripts/copie-secours.sh etat
+   (crontab -l 2>/dev/null; echo "0 3 * * * /opt/dynsi/scripts/copie-secours.sh faire >> /opt/dynsi/backups/secours.log 2>&1") | crontab -
+   ```
+3. **Pour relire une copie** (poste qui détient la clé privée) : `./scripts/copie-secours.sh lire dynmapsi_secours_AAAA-MM-JJ_HHMM.tar dynmapsi-secours-prive.pem`, puis `./scripts/restore.sh` avec le fichier obtenu. Une copie altérée est refusée.
+
+## Mise à jour du 15 décembre 2026 (lots 0 et 1)
+
+- **Coûts et indicateurs (lot 0)** : les fiches « À valider » comptent dans les coûts et les tableaux de bord, marquées « non validée ». Audit des indicateurs corrigé (« Je ne sais pas », PRA déclaré, sociétés du groupe en conformité).
+- **Formulaire de collecte (lot 1)** :
+  - « Qui l'utilise » propose directions, départements et sociétés du groupe ; les fiches déjà remplies sont reprises telles quelles ;
+  - plusieurs sociétés titulaires, coût par société avec total calculé, « Tout cocher » par groupe de filiales ;
+  - « Payée par » : « Chaque société paie sa part » ; « Éditeur » et « Prestataire ou intermédiaire » séparés ;
+  - durées d'arrêt et de perte en heures ou en jours, conservation des données ;
+  - déclarant : l'essentiel et le coût, puis les autres étapes repliées « si vous savez » ; la reprise, la sécurité et les liens sont complétés par la DSI.
+- **Correctif** : les applications portées par une plateforme (WinDev, AS400) sont de nouveau enregistrées ; le serveur les refusait.
+
 ## Mise à jour du 8 décembre 2026 (retours des cellules et de Gaz-Élec)
 
 Rien à faire à la main : `./scripts/update.sh` applique la migration `010_collecte.sql` puis, une seule fois au démarrage, la liste des directions et départements.
@@ -510,6 +567,59 @@ Le script :
 
 Les évolutions de la base s'appliquent toutes seules au démarrage.
 
+## Tester avant la mise en production (décision du 15 décembre 2026)
+
+Chaque lot passe par trois niveaux de test avant la production.
+
+| Niveau | Où | Ce qu'on y teste |
+|---|---|---|
+| 1. Version de test | Lien claude.ai envoyé avec le lot | Écrans et formulaires, avec des données de démonstration gardées dans le navigateur |
+| 2. Vos données dans la version de test | Même lien | Les vrais chiffres : Paramètres → Données → « Télécharger les données » en production, puis « Importer un fichier » dans la version de test. Rien ne part en ligne |
+| 3. Recette | `https://dynmapsi-recette.dyneff.fr` | Droits, connexion Microsoft, filtrage par le serveur, avec une copie de la vraie base |
+
+### Installer la recette (une fois)
+
+Prérequis côté infrastructure :
+- un nom DNS `dynmapsi-recette.dyneff.fr` vers l'adresse du serveur ;
+- l'URI de redirection `https://dynmapsi-recette.dyneff.fr/auth/entra/callback` ajoutée à l'inscription Entra ID.
+
+```bash
+cd /opt/dynsi && ./scripts/recette.sh installer
+```
+
+Le script crée `/opt/dynsi-recette` (port 8084), copie la configuration avec de nouveaux secrets, coupe les connecteurs (vCenter, Intune, Darktrace, IA, sondes), copie la base de production et affiche le bloc à ajouter au `Caddyfile`. Un bandeau « Recette » s'affiche sur chaque page.
+
+### Tester un lot en recette, puis le passer en production
+
+Sur le poste (cmd), une ligne à la fois :
+
+```
+cd %USERPROFILE%\Documents\dynsi-maj
+git fetch %USERPROFILE%\Downloads\<lot>.bundle main
+git checkout -B recette
+git read-tree -u --reset FETCH_HEAD
+git commit -m "<lot> (recette)"
+git push -f origin recette
+```
+
+Sur le serveur : `./scripts/recette.sh mettre-a-jour`. Pour repartir des données du jour : `./scripts/recette.sh rafraichir`.
+
+Une fois la recette validée, sur le poste :
+
+```
+git checkout main
+git merge --ff-only recette
+git push
+```
+
+Puis sur le serveur : `./scripts/update.sh`, comme d'habitude.
+
+| Besoin | Commande (dans `/opt/dynsi`) |
+|---|---|
+| Version et date des données de la recette | `./scripts/recette.sh etat` |
+| Arrêter la recette (données gardées) | `./scripts/recette.sh arreter` |
+| Supprimer la recette | `./scripts/recette.sh supprimer` |
+
 ## Commandes utiles
 
 | Besoin | Commande (dans `/opt/dynsi`) |
@@ -519,6 +629,7 @@ Les évolutions de la base s'appliquent toutes seules au démarrage.
 | Redémarrer après une modification de `.env` | `./scripts/install.sh` |
 | Arrêter / démarrer | `docker compose stop` / `docker compose start` |
 | Sauvegarder maintenant | `./scripts/backup.sh` |
+| Copie de secours chiffrée hors du serveur | `./scripts/copie-secours.sh faire` |
 | Restaurer | `./scripts/restore.sh backups/dynsi_AAAA-MM-JJ_HHMM.dump` |
 | Console SQL | `docker compose exec db psql -U dynsi dynsi` |
 | Place disque Docker | `docker system df` |

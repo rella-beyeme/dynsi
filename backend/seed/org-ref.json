@@ -1,207 +1,127 @@
 {
- "version": 2,
- "source": "Organigramme Dyneff de novembre 2026, liste validée le 8 décembre 2026",
+ "version": 4,
+ "source": "Organigramme Dyneff de décembre 2026, revu avec François le 16 décembre 2026 : directions, départements, équipes et filiales",
  "directions": [
   {
    "id": "dir-direction-generale",
    "name": "Direction générale",
+   "head": "Emmanuel Riu",
    "departments": []
   },
   {
-   "id": "dir-dsi",
-   "name": "DSI",
-   "departments": [
-    {
-     "id": "org-developpement-dsi",
-     "name": "Développement"
-    },
-    {
-     "id": "org-exploitation",
-     "name": "Exploitation"
-    },
-    {
-     "id": "org-cellule-process-et-methode",
-     "name": "Process & Méthode"
-    },
-    {
-     "id": "org-cellule-data",
-     "name": "Data"
-    }
-   ]
+   "id": "dir-dyneff-espagne",
+   "name": "Dyneff Espagne",
+   "head": "Anna Bes",
+   "departments": []
   },
   {
-   "id": "dir-direction-financiere",
-   "name": "Direction financière",
-   "departments": [
-    {
-     "id": "org-comptabilite",
-     "name": "Comptabilité"
-    },
-    {
-     "id": "org-comptabilite-bancaire",
-     "name": "Comptabilité bancaire"
-    },
-    {
-     "id": "org-tresorerie-corporate",
-     "name": "Trésorerie Corporate"
-    },
-    {
-     "id": "org-controle-de-gestion",
-     "name": "Contrôle de gestion"
-    },
-    {
-     "id": "org-credit-clients",
-     "name": "Crédit clients"
-    },
-    {
-     "id": "org-stocks",
-     "name": "Stocks"
-    },
-    {
-     "id": "org-flux-stations",
-     "name": "Flux stations"
-    }
-   ]
-  },
-  {
-   "id": "dir-achat",
-   "name": "Achat",
-   "departments": [
-    {
-     "id": "org-achats-energies",
-     "name": "Achats énergies"
-    },
-    {
-     "id": "org-approvisionnements",
-     "name": "Approvisionnements"
-    },
-    {
-     "id": "org-back-office-achat",
-     "name": "Back Office Achat"
-    },
-    {
-     "id": "org-declarations",
-     "name": "Déclarations"
-    }
-   ]
-  },
-  {
-   "id": "dir-services-support",
-   "name": "Services Support",
-   "departments": [
-    {
-     "id": "org-juridique",
-     "name": "Juridique"
-    },
-    {
-     "id": "org-ressources-humaines",
-     "name": "Ressources humaines"
-    },
-    {
-     "id": "org-communication",
-     "name": "Communication"
-    },
-    {
-     "id": "org-marketing",
-     "name": "Marketing"
-    },
-    {
-     "id": "org-web",
-     "name": "Web"
-    },
-    {
-     "id": "org-services-generaux",
-     "name": "Services généraux"
-    }
-   ]
-  },
-  {
-   "id": "dir-technique-hsse-rse",
-   "name": "Technique HSSE – RSE",
-   "departments": [
-    {
-     "id": "org-hsse-rse",
-     "name": "HSSE – RSE"
-    },
-    {
-     "id": "org-technique-back-office",
-     "name": "Technique – Back Office"
-    },
-    {
-     "id": "org-technique-maintenance",
-     "name": "Technique – Maintenance"
-    }
-   ]
+   "id": "dir-natgas",
+   "name": "natGAS",
+   "head": "A. Villeneuve",
+   "departments": []
   },
   {
    "id": "dir-commerce",
-   "name": "Commerce",
+   "name": "Commerce produits pétroliers",
+   "head": "Karine Grèze",
+   "deputy": "E. Scapin",
    "departments": [
     {
      "id": "org-cpa",
-     "name": "CPA"
+     "name": "CPA",
+     "head": "S. Montigny"
     },
     {
      "id": "org-c2e",
-     "name": "C2E"
+     "name": "C2E",
+     "head": "N. Khouchane"
     },
     {
-     "id": "org-administration-garage",
-     "name": "Administration Garage"
-    }
-   ]
-  },
-  {
-   "id": "dir-commerce-detail",
-   "name": "Commerce – Détail",
-   "departments": [
-    {
-     "id": "org-adv-detail",
-     "name": "ADV Détail"
+     "id": "dir-commerce-detail",
+     "name": "Détail",
+     "head": "Frédéric Adelizzi",
+     "sub": true
     },
     {
      "id": "org-animation-ct",
-     "name": "Animation CT"
+     "name": "Animation CT",
+     "parent": "dir-commerce-detail"
+    },
+    {
+     "id": "org-adv-detail",
+     "name": "ADV Détail",
+     "parent": "dir-commerce-detail"
     },
     {
      "id": "org-agences-detail",
-     "name": "Agences de détail"
-    }
-   ]
-  },
-  {
-   "id": "dir-wholesale",
-   "name": "Wholesale",
-   "departments": [
+     "name": "Agences de détail",
+     "parent": "dir-commerce-detail"
+    },
+    {
+     "id": "org-administration-garage",
+     "name": "Administration Garage",
+     "parent": "dir-commerce-detail",
+     "head": "E. Cervello"
+    },
+    {
+     "id": "dir-wholesale",
+     "name": "Wholesale",
+     "head": "Jacqueline Lopez",
+     "sub": true
+    },
     {
      "id": "org-professionnels-et-transporteurs",
-     "name": "Professionnels & Transporteurs"
+     "name": "Professionnels & Transporteurs",
+     "parent": "dir-wholesale",
+     "head": "T. Delachapelle"
     },
     {
      "id": "org-gms-et-revendeurs",
-     "name": "GMS & Revendeurs"
+     "name": "GMS & Revendeurs",
+     "parent": "dir-wholesale",
+     "head": "K. Maitre"
     },
     {
      "id": "org-dispatch",
-     "name": "Dispatch"
+     "name": "Dispatch",
+     "parent": "dir-wholesale",
+     "head": "L. Aubin"
+    },
+    {
+     "id": "dir-marches",
+     "name": "Marchés",
+     "head": "Raphaël Vallois",
+     "sub": true
     }
    ]
   },
   {
    "id": "dir-retail-stations-service",
    "name": "Retail – Stations-service",
+   "head": "Stéphane Potiron",
+   "deputy": "J. Pradines",
    "departments": [
     {
+     "id": "org-reseau-proprietes",
+     "name": "Réseau Propriétés"
+    },
+    {
      "id": "org-stations-autoroutieres-region-nord",
-     "name": "Stations autoroutières Nord"
+     "name": "Stations autoroutières Nord",
+     "parent": "org-reseau-proprietes",
+     "head": "F. Bigot"
     },
     {
      "id": "org-stations-autoroutieres-region-sud",
-     "name": "Stations autoroutières Sud"
+     "name": "Stations autoroutières Sud",
+     "parent": "org-reseau-proprietes",
+     "head": "D. Lozes"
     },
     {
      "id": "org-stations-routieres",
-     "name": "Stations routières"
+     "name": "Stations routières",
+     "parent": "org-reseau-proprietes",
+     "head": "J. Pradines"
     },
     {
      "id": "org-developpement-commercial-retail",
@@ -220,63 +140,364 @@
   {
    "id": "dir-gazelec",
    "name": "GazElec",
+   "head": "Didier Abadie",
    "departments": [
     {
      "id": "org-support-gazelec",
      "name": "Support GazElec"
     },
     {
+     "id": "org-agence-gazelec",
+     "name": "Agence GazElec",
+     "head": "M. Cerda"
+    },
+    {
      "id": "org-agence-gazelec-pole-vente",
-     "name": "Pôle Vente"
+     "name": "Pôle Vente",
+     "parent": "org-agence-gazelec",
+     "head": "A. Kamara"
     },
     {
      "id": "org-agence-gazelec-pole-ventes-partenaires",
-     "name": "Pôle Ventes Partenaires"
+     "name": "Pôle Ventes Partenaires",
+     "parent": "org-agence-gazelec"
     },
     {
      "id": "org-agence-gazelec-pole-suivi-client",
-     "name": "Pôle Suivi Client"
+     "name": "Pôle Suivi Client",
+     "parent": "org-agence-gazelec",
+     "head": "L. Théry"
     },
     {
      "id": "org-agence-gazelec-back-office",
-     "name": "Back Office"
+     "name": "Back Office",
+     "parent": "org-agence-gazelec",
+     "head": "G. Graveline"
     }
    ]
   },
   {
-   "id": "dir-marches",
-   "name": "Marchés",
-   "departments": []
-  },
-  {
-   "id": "dir-business-development",
-   "name": "Business Development",
-   "departments": []
-  },
-  {
    "id": "dir-filiales-de-detail",
    "name": "Filiales de détail",
+   "head": "Cyril Emorine",
    "departments": [
     {
      "id": "org-adv-filiales",
-     "name": "ADV Filiales"
+     "name": "ADV Filiales",
+     "head": "M. Lesbats"
+    },
+    {
+     "id": "fil-alegri",
+     "name": "Alegri",
+     "head": "C. Zoia",
+     "company": "ent-alegri-sas",
+     "filiale": true
+    },
+    {
+     "id": "fil-aubac",
+     "name": "Aubac",
+     "head": "M. Dubosc",
+     "company": "ent-aubac-sas",
+     "filiale": true
+    },
+    {
+     "id": "fil-beziat",
+     "name": "Béziat",
+     "head": "M. Lesbats",
+     "filiale": true
+    },
+    {
+     "id": "fil-combustibles-de-cerdagne",
+     "name": "Combustibles de Cerdagne",
+     "company": "ent-combustibles-de-cerdagne-sas",
+     "filiale": true
+    },
+    {
+     "id": "fil-geraud-tampier",
+     "name": "Géraud-Tampier",
+     "head": "S. Tampier",
+     "company": "ent-geraud-tampier-sas",
+     "filiale": true
+    },
+    {
+     "id": "fil-combustibles-31",
+     "name": "Combustibles 31",
+     "company": "ent-combustibles-31-sas",
+     "filiale": true
+    },
+    {
+     "id": "fil-orceyre",
+     "name": "Orceyre",
+     "company": "ent-orceyre-sas",
+     "filiale": true
+    },
+    {
+     "id": "fil-tpdt",
+     "name": "TPDT",
+     "head": "S. Medde",
+     "company": "ent-tp-distribution-sarl",
+     "filiale": true
+    },
+    {
+     "id": "fil-tfz",
+     "name": "TFZ",
+     "head": "M. Estrade",
+     "company": "ent-travaux-forestiers-zaplotny-tfz",
+     "filiale": true
+    },
+    {
+     "id": "org-pole-d-trocellier",
+     "name": "Pôle D. Trocellier",
+     "head": "D. Trocellier"
+    },
+    {
+     "id": "fil-boissonnade",
+     "name": "Boissonnade",
+     "parent": "org-pole-d-trocellier",
+     "company": "ent-boissonnade-sas",
+     "filiale": true
+    },
+    {
+     "id": "fil-plantier",
+     "name": "Plantier",
+     "parent": "org-pole-d-trocellier",
+     "company": "ent-plantier-sas",
+     "filiale": true
+    },
+    {
+     "id": "fil-recoules",
+     "name": "Recoules",
+     "parent": "org-pole-d-trocellier",
+     "company": "ent-david-recoules-sas",
+     "filiale": true
+    },
+    {
+     "id": "fil-rossignol",
+     "name": "Rossignol",
+     "parent": "org-pole-d-trocellier",
+     "company": "ent-rossignol-sas",
+     "filiale": true
     }
    ]
   },
   {
    "id": "dir-filiales-cvc",
    "name": "Filiales CVC",
+   "head": "Stéphane Bernardot",
+   "departments": [
+    {
+     "id": "fil-aneo",
+     "name": "Anéo",
+     "head": "N. Besson",
+     "company": "ent-aneo",
+     "filiale": true
+    },
+    {
+     "id": "fil-france-habitat-enr",
+     "name": "France Habitat EnR",
+     "head": "C. Deffieux-Thomas",
+     "company": "ent-france-habitat-enr-sas",
+     "filiale": true
+    },
+    {
+     "id": "fil-global-ethic-delta",
+     "name": "Global Ethic Delta",
+     "head": "S. Miranda",
+     "company": "ent-global-ethic-delta",
+     "filiale": true
+    },
+    {
+     "id": "fil-neel-fraisse",
+     "name": "Neel Fraisse",
+     "head": "A. Colombo",
+     "company": "ent-neel-fraisse",
+     "filiale": true
+    },
+    {
+     "id": "fil-jean-et-barthes",
+     "name": "Jean & Barthes",
+     "head": "C. Barthes",
+     "company": "ent-jean-et-barthes-entreprise",
+     "filiale": true
+    }
+   ]
+  },
+  {
+   "id": "dir-achat",
+   "name": "Achat",
+   "head": "Rémy Blain",
+   "departments": [
+    {
+     "id": "org-achats-energies",
+     "name": "Achats énergies"
+    },
+    {
+     "id": "org-back-office-achat",
+     "name": "Back Office Achat"
+    },
+    {
+     "id": "org-approvisionnements",
+     "name": "Approvisionnements",
+     "head": "T. Dupuy"
+    },
+    {
+     "id": "org-declarations",
+     "name": "Déclarations"
+    }
+   ]
+  },
+  {
+   "id": "dir-services-support",
+   "name": "Services Support",
+   "head": "Arnaud Gindre",
+   "departments": [
+    {
+     "id": "org-juridique",
+     "name": "Juridique"
+    },
+    {
+     "id": "org-communication",
+     "name": "Communication",
+     "head": "M. Fabregat"
+    },
+    {
+     "id": "org-marketing",
+     "name": "Marketing"
+    },
+    {
+     "id": "org-web",
+     "name": "Web",
+     "head": "S. Durieu"
+    },
+    {
+     "id": "org-services-generaux",
+     "name": "Services généraux"
+    },
+    {
+     "id": "org-ressources-humaines",
+     "name": "Ressources humaines",
+     "head": "Anne-Bérangère Peutot",
+     "sub": true
+    },
+    {
+     "id": "org-devcomp",
+     "name": "DevComp",
+     "parent": "org-ressources-humaines"
+    },
+    {
+     "id": "org-recrutement",
+     "name": "Recrutement",
+     "parent": "org-ressources-humaines"
+    },
+    {
+     "id": "org-paie",
+     "name": "Paie",
+     "parent": "org-ressources-humaines"
+    },
+    {
+     "id": "org-affaires-sociales",
+     "name": "Affaires sociales",
+     "parent": "org-ressources-humaines"
+    }
+   ]
+  },
+  {
+   "id": "dir-business-development",
+   "name": "Business Development",
+   "head": "A. Tudor",
    "departments": []
   },
   {
-   "id": "dir-dyneff-espagne",
-   "name": "Dyneff Espagne",
-   "departments": []
+   "id": "dir-dsi",
+   "name": "DSI",
+   "head": "F. Flandin",
+   "departments": [
+    {
+     "id": "org-developpement-dsi",
+     "name": "Développement",
+     "head": "Nicolas Coyot"
+    },
+    {
+     "id": "org-exploitation",
+     "name": "Exploitation",
+     "head": "Lionel Aussenac"
+    },
+    {
+     "id": "org-cellule-process-et-methode",
+     "name": "Process & Méthode"
+    },
+    {
+     "id": "org-cellule-data",
+     "name": "Data",
+     "head": "Guilhem Sanchez"
+    }
+   ]
   },
   {
-   "id": "dir-natgas",
-   "name": "natGAS",
-   "departments": []
+   "id": "dir-technique-hsse-rse",
+   "name": "Technique HSSE – RSE",
+   "head": "Yann Rafin",
+   "departments": [
+    {
+     "id": "org-hsse-rse",
+     "name": "HSSE – RSE"
+    },
+    {
+     "id": "org-technique-back-office",
+     "name": "Technique – Back Office"
+    },
+    {
+     "id": "org-technique-maintenance",
+     "name": "Technique – Maintenance",
+     "head": "S. Person"
+    }
+   ]
+  },
+  {
+   "id": "dir-direction-financiere",
+   "name": "Direction financière",
+   "head": "Pierre-Christophe Larroque",
+   "deputy": "B. Bizhanov",
+   "departments": [
+    {
+     "id": "org-comptabilite",
+     "name": "Comptabilité",
+     "head": "C. Cuin"
+    },
+    {
+     "id": "org-stocks",
+     "name": "Stocks",
+     "parent": "org-comptabilite",
+     "head": "M-C. Gonzalez"
+    },
+    {
+     "id": "org-comptabilite-bancaire",
+     "name": "Comptabilité bancaire",
+     "parent": "org-comptabilite",
+     "head": "S. Maimaran"
+    },
+    {
+     "id": "org-tresorerie-corporate",
+     "name": "Trésorerie Corporate",
+     "head": "C. Riquet"
+    },
+    {
+     "id": "org-flux-stations",
+     "name": "Flux stations",
+     "parent": "org-tresorerie-corporate",
+     "head": "P. Alaux"
+    },
+    {
+     "id": "org-controle-de-gestion",
+     "name": "Contrôle de gestion",
+     "head": "Xavier-Pierre Furon"
+    },
+    {
+     "id": "org-credit-clients",
+     "name": "Crédit clients",
+     "head": "E. Jimenez-Morera"
+    }
+   ]
   }
  ],
  "merge": {

@@ -51,7 +51,7 @@ export async function upsertUser(p) {
 async function findInvite(p) {
   const keys = [...new Set([p.email, p.username].filter((x) => x && x.includes("@")).map((x) => String(x).trim().toLowerCase()))];
   if (!keys.length) return null;
-  return (await q("SELECT * FROM user_invite WHERE used_at IS NULL AND email = ANY($1) ORDER BY created_at LIMIT 1", [keys])).rows[0] || null;
+  return (await q("SELECT * FROM user_invite WHERE used_at IS NULL AND NOT pending AND email = ANY($1) ORDER BY created_at LIMIT 1", [keys])).rows[0] || null;
 }
 
 export const sessionUser = (u) => ({ id: u.id, username: u.username, display_name: u.display_name, email: u.email, role: u.role, auth_source: u.auth_source, must_change: !!u.must_change_password, scopes: u.role === "declarant" ? effectiveScopes(u) : undefined, org_unit: u.org_unit || undefined });

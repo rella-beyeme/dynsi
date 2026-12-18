@@ -52,8 +52,16 @@ export const SOLUTION_TYPES = [
   "Équipement avec son logiciel",
   "Service géré par un prestataire",
   "Brique technique ou traitement automatique",
+  "Plateforme publique (service de l'État)",
   "Je ne sais pas",
 ];
+/** Point 100 : INPI, impots.gouv, URSSAF… Sans contrat ni licence : les questions sans objet sont masquées */
+export const PUBLIC_TYPE = "Plateforme publique (service de l'État)";
+const PUBLIC_HIDDEN_KEYS = ["adoptedBy", "hosting", "hostedOn", "hostingBySociety", "praExists", "pra", "hostProvider", "backup", "lastPraTest", "technology", "contractEntities", "billedBy"];
+const PUBLIC_HIDDEN_GROUPS = ["Reprise", "Licences et utilisateurs", "Cycle de vie", "Coût détaillé (DSI)", "Contrat"];
+export const isPublicPlatform = (f: Record<string, any>) => (Array.isArray(f.solutionType) ? f.solutionType : [f.solutionType]).includes(PUBLIC_TYPE);
+/** Onglets du référentiel (point 50) : applications des métiers ou outils propres à l'IT */
+export const IT_SCOPES = ["Solution métier", "Outil IT (DSI)"];
 /** Couches de la chaîne de valeur d'une direction (point 36, modèle présenté par Gaz-Élec) */
 export const VALUE_LAYERS = [
   "Canaux et espace client",
@@ -63,9 +71,11 @@ export const VALUE_LAYERS = [
   "Interfaces et flux historiques",
   "Finance et comptabilité",
   "Données et pilotage",
+  // Point 125 (Stéphane Bernardot) : les outils techniques des filiales, à part des outils de gestion
+  "Outils techniques (dessin, dimensionnement, simulation)",
   "Outils de travail",
 ];
-/** Statuts d'une solution de rechange */
+/** Statuts d'une solution de repli */
 export { ALT_STATUSES } from "./types";
 export const TAKEOVER = ["À trancher", "Interne", "Prestataire", "Les deux", "Impossible"];
 /** Matériel du parc */
@@ -90,26 +100,40 @@ export const FIELDS: Record<EntityType, FieldDef[]> = {
   application: [
     // ---- Identité : seul le nom est obligatoire (8 décembre)
     { key: "solutionType", label: "Types de solution", type: "multiselect", options: SOLUTION_TYPES, list: true, group: "Identité" },
-    { key: "editor", label: "Éditeur / prestataire", type: "text", group: "Identité" },
-    { key: "otherNames", label: "Autres noms", type: "text", group: "Identité" },
+    { key: "editor", label: "Éditeur", type: "text", group: "Identité" },
+    { key: "provider", label: "Prestataire ou intermédiaire", type: "text", group: "Identité", help: "La société qui l'installe, la revend ou s'en occupe pour nous, si ce n'est pas l'éditeur. Ex. SMP pour Silae." },
+    { key: "otherNames", label: "Anciens noms ou autres noms", type: "text", group: "Identité" },
+    // Point 97 : étiquettes libres, pour une carte qui traverse directions et sociétés
+    { key: "tags", label: "Étiquettes", type: "tags", group: "Identité" },
     { key: "businessPurpose", label: "À quoi elle sert", type: "textarea", group: "Identité" },
-    { key: "ownerService", label: "Qui gère l'outil (direction propriétaire)", type: "ref", refTypes: ["actor"], kinds: ["Direction", "Équipe", "Département", "Service"], group: "Identité" },
-    { key: "userServices", label: "Qui l'utilise", type: "refs", refTypes: ["actor"], kinds: ["Direction", "Équipe", "Département", "Service"], group: "Identité" },
-    { key: "allCompany", label: "Toute l'entreprise l'utilise", type: "bool", group: "Identité" },
+    // Points 116 et 124 : une question simple remplace « propriétaire » pour le référent (Karine, Stéphane)
+    { key: "purchasedBy", label: "Qui a acheté l'outil et suit le contrat ?", type: "select", options: ["La DSI", "La direction qui l'utilise", "Une autre direction", "La filiale elle-même", "Je ne sais pas"], group: "Identité" },
+    { key: "ownerService", label: "Qui en répond chez Dyneff (direction en relation avec l'éditeur)", type: "ref", refTypes: ["actor"], kinds: ["Direction", "Équipe", "Département", "Service"], group: "Identité" },
+    { key: "userServices", label: "Qui l'utilise (y compris en simple consultation)", type: "refs", refTypes: ["actor"], kinds: ["Direction", "Équipe", "Département", "Service", "Société du groupe"], group: "Identité", help: "Directions, départements et sociétés du groupe qui s'en servent, même pour consulter (ex. le bulletin de paie)." },
+    { key: "allCompany", label: "Tous les salariés des sociétés cochées l'utilisent", type: "bool", group: "Identité" },
     { key: "status", label: "Statut", type: "select", options: ["En production", "En projet", "Dépréciée", "Décommissionnée"], dsiValues: ["En projet"], list: true, group: "Identité" },
     { key: "plannedGoLive", label: "Mise en service prévue", type: "date", group: "Identité", showIf: { key: "status", in: ["En projet"] }, dsiOnly: true },
+    { key: "itScope", label: "Classement dans le référentiel", type: "select", options: IT_SCOPES, group: "Identité", dsiOnly: true },
     { key: "hostedApps", label: "Applications portées par cette plateforme", type: "applist", group: "Identité", showIf: { key: "solutionType", in: ["Application développée par Dyneff", "Brique technique ou traitement automatique", "Progiciel installé sur nos serveurs", "Application sur l'AS400"] } },
     { key: "parentSolution", label: "Module de… (facultatif)", type: "ref", refTypes: ["application"], group: "Identité", help: "Ex. un module de l'ERP, un site rattaché à une plateforme" },
     { key: "technology", label: "Technologie", type: "text", group: "Identité" },
     // ---- Organisation (DynMap)
-    { key: "adoptedBy", label: "Mis en place par", type: "select", options: ["La DSI", "La direction elle-même", "Un prestataire", "Je ne sais pas"], group: "Organisation" },
-    { key: "managedBy", label: "Gérée au quotidien par", type: "select", options: ["DSI", "Service métier", "Prestataire", "Ne sait pas"], list: true, group: "Organisation" },
-    { key: "funding", label: "Payée par", type: "select", options: ["Budget DSI", "Budget du service", "Carte bancaire", "Note de frais", "Refacturée groupe", "Gratuite", "Ne sait pas"], group: "Organisation" },
-    { key: "contractEntity", label: "Société titulaire du contrat", type: "ref", refTypes: ["actor"], kinds: ["Société du groupe"], group: "Organisation" },
-    { key: "userEntities", label: "Sociétés utilisatrices", type: "refs", refTypes: ["actor"], kinds: ["Société du groupe"], group: "Organisation" },
+        // Point 103 : « Mis en place par » n'est plus demandé (réponses gardées) ; une seule question sur l'administration
+    { key: "adoptedBy", label: "Mis en place par", type: "select", options: ["La DSI", "La direction elle-même", "Un prestataire", "Je ne sais pas"], group: "Organisation", hidden: true },
+    { key: "managedBy", label: "Administré par", type: "select", options: ["DSI", "Service métier", "Prestataire", "Personne chez Dyneff (outil fourni tel quel)", "Ne sait pas"], list: true, group: "Organisation" },
+    { key: "funding", label: "Payée par", type: "select", options: ["Budget DSI", "Budget du service", "Chaque société paie sa part", "Refacturée par une autre direction", "Carte bancaire", "Note de frais", "Refacturée groupe", "Gratuite", "Ne sait pas"], group: "Organisation" },
+    { key: "billedBy", label: "Direction qui refacture", type: "ref", refTypes: ["actor"], kinds: ["Direction"], group: "Organisation", showIf: { key: "funding", in: ["Refacturée par une autre direction"] } },
+    { key: "contractEntity", label: "Société titulaire du contrat", type: "ref", refTypes: ["actor"], kinds: ["Société du groupe"], group: "Organisation", hidden: true },
+    { key: "contractEntities", label: "Sociétés titulaires du contrat ou du compte", type: "refs", refTypes: ["actor"], kinds: ["Société du groupe"], group: "Organisation", help: "Une ou plusieurs : quand chaque filiale a son propre contrat, cochez-les toutes." },
+    // Sociétés utilisatrices : saisies avec « Qui l'utilise » (point 73), gardées dans ce champ
+    { key: "userEntities", label: "Sociétés utilisatrices", type: "refs", refTypes: ["actor"], kinds: ["Société du groupe"], group: "Organisation", hidden: true },
     // ---- Coût estimé et engagement : saisis par la direction (visibles pour sa direction)
-    { key: "annualEstimate", label: "Coût annuel estimé", type: "money", group: "Coût" },
-    { key: "costKind", label: "Ce coût est", type: "select", options: ["Fixe", "Variable (au volume, au nombre de clients…)", "Gratuit", "Je ne sais pas"], group: "Coût" },
+    { key: "annualEstimate", label: "Coût annuel estimé", type: "money", group: "Coût", help: "Calculé tout seul quand le coût est saisi société par société." },
+    { key: "costSplit", label: "Coût par société ou par direction", type: "costsplit", group: "Coût" },
+    { key: "costKind", label: "Ce coût est", type: "select", options: ["Fixe", "Variable (au volume, au nombre de clients…)", "À l'acte (payé à chaque opération)", "Gratuit", "Je ne sais pas"], group: "Coût" },
+    // Point 101 : payé à chaque opération ; le coût annuel se calcule
+    { key: "unitPrice", label: "Prix par opération", type: "money", group: "Coût", showIf: { key: "costKind", in: ["À l'acte (payé à chaque opération)"] } },
+    { key: "yearlyVolume", label: "Nombre d'opérations par an (estimation)", type: "number", group: "Coût", showIf: { key: "costKind", in: ["À l'acte (payé à chaque opération)"] } },
     { key: "costNote", label: "Remarque sur le coût", type: "text", group: "Coût" },
     { key: "commitment", label: "Engagement", type: "select", options: ["Sans engagement", "Engagé jusqu'à une date", "Engagement terminé (reconduction tacite)", "Je ne sais pas"], group: "Coût" },
     { key: "contractEnd", label: "Fin de l'engagement", type: "date", group: "Coût" },
@@ -123,6 +147,7 @@ export const FIELDS: Record<EntityType, FieldDef[]> = {
     { key: "noticeMonths", label: "Préavis (mois)", type: "number", group: "Coût détaillé (DSI)" , dsiOnly: true },
     { key: "tacitRenewal", label: "Reconduction tacite", type: "bool", group: "Coût détaillé (DSI)" , dsiOnly: true },
     // ---- Licences et utilisateurs
+    { key: "noLicense", label: "Sans licence (gratuit ou payé à l'acte)", type: "bool", group: "Licences et utilisateurs" },
     { key: "licensesTotal", label: "Licences achetées", type: "number", group: "Licences et utilisateurs" },
     { key: "licensesAdmin", label: "dont administrateurs", type: "number", group: "Licences et utilisateurs" },
     { key: "licensesUser", label: "dont utilisateurs", type: "number", group: "Licences et utilisateurs" },
@@ -133,36 +158,44 @@ export const FIELDS: Record<EntityType, FieldDef[]> = {
     { key: "usersMeasuredAt", label: "Mesuré le", type: "date", group: "Licences et utilisateurs" },
     // ---- Hébergement et PRA
     { key: "hosting", label: "Hébergement", type: "select", options: ["On-premise", "SaaS", "Cloud IaaS", "Hybride", "Poste de travail / fichier", "Je ne sais pas"], list: true, group: "Hébergement & PRA" },
-    { key: "hostedOn", label: "Serveurs ou VM qui l'hébergent", type: "refs", refTypes: ["infra"], group: "Hébergement & PRA" },
+    // Sans objet pour un outil en SaaS : il n'est pas chez nous (point 79)
+    { key: "hostedOn", label: "Serveurs ou VM qui l'hébergent", type: "refs", refTypes: ["infra"], group: "Hébergement & PRA", showIf: { key: "hosting", notIn: ["SaaS"] } },
+    { key: "hostingBySociety", label: "Hébergement par société", type: "hostsplit", group: "Hébergement & PRA", showIf: { key: "hosting", notIn: ["SaaS"] }, dsiOnly: true, help: "Quand les sociétés ne sont pas toutes sur le même serveur : quelles sociétés sur quel serveur." },
     { key: "praExists", label: "Un plan de reprise (PRA) existe", type: "select", options: ["Oui", "Non", "Je ne sais pas"], group: "Hébergement & PRA" },
     { key: "hostProvider", label: "Hébergeur", type: "text", group: "Hébergement & PRA" },
     { key: "dataLocation", label: "Localisation des données", type: "select", options: ["France", "UE", "Hors UE", "Inconnue"], group: "Hébergement & PRA" },
     { key: "outageImpact", label: "Impact d'une coupure", type: "textarea", group: "Hébergement & PRA" },
     { key: "pra", label: "PRA (description)", type: "textarea", group: "Hébergement & PRA" },
-    { key: "rto", label: "RTO / DIMA (h)", type: "number", group: "Hébergement & PRA", help: "Durée d'interruption maximale admissible" },
-    { key: "rpo", label: "RPO / PDMA (h)", type: "number", group: "Hébergement & PRA", help: "Perte de données maximale admissible" },
+    { key: "rto", label: "Combien de temps l'arrêt reste supportable ?", type: "duration", group: "Hébergement & PRA", help: "Au-delà, l'arrêt devient grave. En heures ou en jours. Nom technique : RTO, ou DIMA." },
+    { key: "rpo", label: "Quelle perte de données est acceptable ?", type: "duration", group: "Hébergement & PRA", help: "Combien d'heures ou de jours de saisies on accepte de refaire si les données sont perdues. Nom technique : RPO, ou PDMA." },
+    { key: "continuityNote", label: "Précision sur ces durées", type: "text", group: "Hébergement & PRA", help: "Ex. « dépend de la période : critique en fin de mois »." },
     { key: "backup", label: "Sauvegarde en place", type: "bool", group: "Hébergement & PRA" },
     { key: "lastPraTest", label: "Dernier test du PRA", type: "date", group: "Hébergement & PRA" },
+    // ---- Conservation des données (point 80)
+    { key: "retentionDuration", label: "Durée de conservation obligatoire", type: "text", group: "Conservation des données", help: "Combien de temps la loi ou l'entreprise impose de garder les données. Ex. bulletins de paie : 50 ans." },
+    { key: "legacyData", label: "Où sont les données anciennes", type: "text", group: "Conservation des données", help: "Archives, ancienne base, ancien logiciel. Ex. « bulletins avant 2008 dans une ancienne base Sage »." },
     // ---- Dépendance : la criticité est la seule mesure de l'importance d'un outil
     { key: "layer", label: "Place dans l'activité", type: "select", options: [...VALUE_LAYERS, "Je ne sais pas"], group: "Dépendance" },
+    { key: "usageFrequency", label: "Fréquence d'utilisation", type: "select", options: ["Tous les jours", "Chaque semaine", "Chaque mois", "Ponctuellement (quelques fois par an)", "Je ne sais pas"], group: "Dépendance" },
     { key: "criticality", label: "Criticité", type: "select", options: [...CRITICALITY, "Je ne sais pas"], list: true, group: "Dépendance" },
-    { key: "revenueImpact", label: "Chiffre d'affaires qui en dépend", type: "select", options: ["Aucun directement", "Moins de 1 M€ par an", "1 à 10 M€ par an", "Plus de 10 M€ par an", "Je ne sais pas"], group: "Dépendance" },
+    { key: "revenueImpact", label: "Chiffre d'affaires qui en dépend", type: "select", options: ["Aucun directement", "Indirect : toute l'activité s'arrête à terme", "Moins de 1 M€ par an", "1 à 10 M€ par an", "Plus de 10 M€ par an", "Je ne sais pas"], group: "Dépendance" },
     { key: "revenueNote", label: "Activité touchée si elle s'arrête", type: "text", group: "Dépendance" },
     { key: "switchDelay", label: "Délai pour changer d'outil", type: "select", options: ["Moins d'un mois", "Quelques mois", "Plus d'un an", "Je ne sais pas"], group: "Dépendance" },
     { key: "degradedMode", label: "Mode dégradé possible", type: "textarea", group: "Dépendance" },
     { key: "regulatory", label: "Obligation réglementaire liée", type: "textarea", group: "Dépendance" },
+    { key: "regulatoryDeadline", label: "Échéance réglementaire", type: "text", group: "Dépendance" },
     // ---- Marché
-    { key: "vendorMonopoly", label: "Éditeur en monopole", type: "bool", group: "Marché" },
+    { key: "vendorMonopoly", label: "Éditeur en monopole", type: "bool", group: "Marché", help: "Oui si aucun concurrent ne fait la même chose. Ex. Microsoft pour Windows." },
     { key: "vendorRisk", label: "Risque éditeur (pérennité)", type: "select", options: ["Faible", "Moyen", "Élevé"], group: "Marché" },
-    { key: "alternatives", label: "Solutions de rechange", type: "alternatives", group: "Marché" },
+    { key: "alternatives", label: "Solutions de repli", type: "alternatives", group: "Marché" },
     { key: "noAlternativeKnown", label: "Je n'en connais pas : la DSI fera la veille", type: "bool", group: "Marché" },
     { key: "marketWatch", label: "Veille du marché", type: "textarea", group: "Marché", dsiOnly: true },
     // ---- Reprise
-    { key: "takeover", label: "Reprise possible", type: "select", options: TAKEOVER, group: "Reprise" },
-    { key: "takeoverSkills", label: "Compétences nécessaires", type: "text", group: "Reprise" },
-    { key: "codeOwnership", label: "Propriété du code", type: "select", options: ["Éditeur", "Dyneff", "Prestataire", "Open source", "Partagée"], group: "Reprise" },
-    { key: "dataExport", label: "Export des données", type: "text", group: "Reprise" },
-    { key: "reversibility", label: "Clause de réversibilité", type: "bool", group: "Reprise" },
+    { key: "takeover", label: "Reprise possible", type: "select", options: TAKEOVER, group: "Reprise", dsiOnly: true },
+    { key: "takeoverSkills", label: "Compétences nécessaires", type: "text", group: "Reprise", dsiOnly: true },
+    { key: "codeOwnership", label: "Propriété du code", type: "select", options: ["Éditeur", "Dyneff", "Prestataire", "Open source", "Partagée"], group: "Reprise", dsiOnly: true },
+    { key: "dataExport", label: "Export des données", type: "text", group: "Reprise", dsiOnly: true },
+    { key: "reversibility", label: "Clause de réversibilité", type: "bool", group: "Reprise", dsiOnly: true },
     // ---- Contrat
     { key: "contractUrl", label: "Lien du contrat", type: "url", group: "Contrat" , dsiOnly: true },
     { key: "contractRef", label: "Référence du contrat", type: "text", group: "Contrat" , dsiOnly: true },
@@ -170,7 +203,7 @@ export const FIELDS: Record<EntityType, FieldDef[]> = {
     { key: "vendorEmail", label: "E-mail de l'éditeur", type: "text", group: "Contrat" , dsiOnly: true },
     { key: "vendorPhone", label: "Téléphone de l'éditeur", type: "text", group: "Contrat" , dsiOnly: true },
     // ---- Sécurité et conformité
-    { key: "auth", label: "Authentification", type: "select", options: ["SSO Entra ID", "Active Directory (LDAP)", "Comptes locaux", "Mixte"], group: "Sécurité" },
+    { key: "auth", label: "Authentification", type: "select", options: ["SSO Entra ID", "Active Directory (LDAP)", "Comptes locaux", "Mixte", "Compte personnel sur le site de l'éditeur", "Identité numérique (FranceConnect, La Poste)"], group: "Sécurité", help: "Mixte : des comptes propres à l'outil et une connexion avec le compte Microsoft ou l'AD." },
     { key: "mfa", label: "MFA activée", type: "bool", group: "Sécurité" },
     { key: "d", label: "Disponibilité (D)", type: "select", options: DIC, group: "Sécurité" },
     { key: "i", label: "Intégrité (I)", type: "select", options: DIC, group: "Sécurité" },
@@ -194,6 +227,8 @@ export const FIELDS: Record<EntityType, FieldDef[]> = {
     { key: "kind", label: "Type", type: "select", options: ["Serveur physique", "Serveur IA (GPU)", "Machine virtuelle", "Cluster / hyperviseur", "Base de données", "Middleware / ETL", "Équipement réseau", "Pare-feu", "Service cloud", "Stockage / sauvegarde", "Annuaire", "Terminal / IoT"], list: true, group: "Général" },
     { key: "env", label: "Environnement", type: "select", options: ENVIRONMENTS, list: true, group: "Général" },
     { key: "status", label: "Statut", type: "select", options: ["Actif", "Maintenance", "Décommissionné"], list: true, group: "Général" },
+    // Reprise d'Atlas (point 70) : l'étiquette « Reprise Atlas JJ/MM » retrouve les fiches reprises
+    { key: "tags", label: "Étiquettes", type: "tags", group: "Général" },
     { key: "hostname", label: "Nom d'hôte / FQDN", type: "text", group: "Technique" },
     { key: "ip", label: "Adresse IP", type: "text", group: "Technique" },
     { key: "os", label: "OS / version", type: "text", list: true, group: "Technique" },
@@ -257,11 +292,14 @@ export const FIELDS: Record<EntityType, FieldDef[]> = {
     { key: "country", label: "Pays", type: "text", group: "Société du groupe", showIf: { key: "kind", in: ["Société du groupe"] } },
     { key: "ownership", label: "Détention (%)", type: "number", group: "Société du groupe", showIf: { key: "kind", in: ["Société du groupe"] } },
     { key: "consolidation", label: "Consolidation", type: "select", options: ["Holding", "Intégration globale", "Mise en équivalence"], group: "Société du groupe", showIf: { key: "kind", in: ["Société du groupe"] } },
+    // Point 95 : effectif, pour le coût de l'informatique par salarié
+    { key: "headcount", label: "Effectif (salariés)", type: "number", group: "Société du groupe", showIf: { key: "kind", in: ["Société du groupe"] } },
   ],
   site: [
     { key: "kind", label: "Type de site", type: "select", options: ["Siège", "Datacenter", "Dépôt pétrolier", "Station-service", "Agence", "Cloud"], list: true, group: "Général" },
     { key: "city", label: "Ville", type: "text", list: true, group: "Général" },
     { key: "country", label: "Pays", type: "select", options: ["France", "Espagne", "UE"], list: true, group: "Général" },
+    { key: "tags", label: "Étiquettes", type: "tags", group: "Général" },
     { key: "count", label: "Nombre d'implantations", type: "number", group: "Général", help: "Pour un site « modèle » représentant un réseau (ex. stations)" },
     { key: "praPcInternet", label: "PC cyber « Internet » nécessaires", type: "number", group: "Besoins en cas de PRA" },
     { key: "praPcNetwork", label: "PC cyber « réseau » nécessaires", type: "number", group: "Besoins en cas de PRA" },
@@ -402,7 +440,18 @@ export function riskScore(f: Record<string, any>): number {
 }
 
 /** Champ affiché pour cette fiche : conditions sur un autre champ, et questions propres au type de matériel */
+/** Condition d'affichage : « in » (une des valeurs) ou « notIn » (aucune de ces valeurs, ex. masqué en SaaS) */
+function showIfOk(c: NonNullable<FieldDef["showIf"]>, f: Record<string, any>) {
+  const v = f[c.key];
+  const vals: string[] = Array.isArray(v) ? v : v === undefined || v === null || v === "" ? [] : [v];
+  if (c.in && !vals.some((x) => c.in!.includes(x))) return false;
+  if (c.notIn && vals.some((x) => c.notIn!.includes(x))) return false;
+  return true;
+}
 export const fieldVisible = (d: FieldDef, f: Record<string, any>) =>
   !d.hidden &&
-  (!d.showIf || (Array.isArray(f[d.showIf.key]) ? f[d.showIf.key].some((x: string) => d.showIf!.in.includes(x)) : d.showIf.in.includes(f[d.showIf.key]))) &&
+  // Point 100 : plateforme publique ; point 108 : sans licence
+  !(isPublicPlatform(f) && (PUBLIC_HIDDEN_KEYS.includes(d.key) || PUBLIC_HIDDEN_GROUPS.includes(d.group || ""))) &&
+  !(f.noLicense === true && d.group === "Licences et utilisateurs" && d.key !== "noLicense") &&
+  (!d.showIf || showIfOk(d.showIf, f)) &&
   (!d.qsets || d.qsets.includes(questionsOf(f.kind)));

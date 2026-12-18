@@ -29,6 +29,7 @@ async function call(method: string, url: string, body?: unknown) {
   const data = res.headers.get("content-type")?.includes("json") ? await res.json() : null;
   if (res.status === 403 && data?.code === "PASSWORD_CHANGE") window.dispatchEvent(new CustomEvent("dynsi:password"));
   if (res.status === 403 && data?.code === "PENDING_ACCESS") window.dispatchEvent(new CustomEvent("dynsi:pending"));
+  if (res.status === 503 && data?.code === "MAINTENANCE") window.dispatchEvent(new CustomEvent("dynsi:maintenance"));
   if (!res.ok) throw new ApiError(res.status, data?.error || `Erreur ${res.status}`, data?.code, data);
   return data;
 }

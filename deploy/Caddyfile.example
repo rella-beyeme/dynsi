@@ -1,6 +1,7 @@
 # =====================================================================
 # DynMapSI — reverse proxy HTTPS (Caddy), à copier dans /etc/caddy/Caddyfile
 # puis :  sudo systemctl reload caddy
+# La page de maintenance (deploy/maintenance) doit être lisible par l'utilisateur caddy.
 # Remplacez dynmapsi.dyneff.fr par votre nom et gardez le port de HTTP_PORT (.env).
 # Choisissez UN des trois cas ci-dessous et supprimez les deux autres.
 # =====================================================================
@@ -9,7 +10,19 @@
 #     Caddy obtient et renouvelle seul un certificat Let's Encrypt.
 dynmapsi.dyneff.fr {
 	encode zstd gzip
-	reverse_proxy 127.0.0.1:8083
+	handle {
+		reverse_proxy 127.0.0.1:8083
+	}
+	# Page de maintenance, servie par Caddy quand l'application ne répond pas (mise à jour)
+	handle_path /_maintenance/* {
+		root * /opt/dynsi/deploy/maintenance
+		file_server
+	}
+	handle_errors 502 503 504 {
+		root * /opt/dynsi/deploy/maintenance
+		rewrite * /index.html
+		file_server
+	}
 }
 
 # --- Cas B : serveur interne, certificat fourni par la DSI (AC interne ou certificat wildcard).
@@ -17,7 +30,19 @@ dynmapsi.dyneff.fr {
 # dynmapsi.dyneff.fr {
 # 	tls /etc/caddy/certs/dynsi.crt /etc/caddy/certs/dynsi.key
 # 	encode zstd gzip
-# 	reverse_proxy 127.0.0.1:8083
+# 	handle {
+# 		reverse_proxy 127.0.0.1:8083
+# 	}
+# 	# Page de maintenance, servie par Caddy quand l'application ne répond pas (mise à jour)
+# 	handle_path /_maintenance/* {
+# 		root * /opt/dynsi/deploy/maintenance
+# 		file_server
+# 	}
+# 	handle_errors 502 503 504 {
+# 		root * /opt/dynsi/deploy/maintenance
+# 		rewrite * /index.html
+# 		file_server
+# 	}
 # }
 
 # --- Cas C : test interne rapide, certificat auto-signé par Caddy (alerte dans le navigateur
@@ -25,5 +50,17 @@ dynmapsi.dyneff.fr {
 # dynmapsi.dyneff.fr {
 # 	tls internal
 # 	encode zstd gzip
-# 	reverse_proxy 127.0.0.1:8083
+# 	handle {
+# 		reverse_proxy 127.0.0.1:8083
+# 	}
+# 	# Page de maintenance, servie par Caddy quand l'application ne répond pas (mise à jour)
+# 	handle_path /_maintenance/* {
+# 		root * /opt/dynsi/deploy/maintenance
+# 		file_server
+# 	}
+# 	handle_errors 502 503 504 {
+# 		root * /opt/dynsi/deploy/maintenance
+# 		rewrite * /index.html
+# 		file_server
+# 	}
 # }

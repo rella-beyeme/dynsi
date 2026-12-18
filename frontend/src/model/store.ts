@@ -1,10 +1,11 @@
 import { create } from "zustand";
-import type { DB, Entity, EntityType, Relation, RelationKind, Assessment, DiscoveryItem, Diagram, SavedView, AuditEntry, FieldDef, VendorAnswer, Requirement } from "./types";
+import type { DB, Entity, EntityType, Relation, RelationKind, Assessment, DiscoveryItem, Diagram, DiagramAccess, DiagramShare, InfraGraph, SavedView, AuditEntry, FieldDef, VendorAnswer, Requirement } from "./types";
 import { buildSeed } from "./seed";
 import { buildStarter } from "./starter";
 import { TYPES } from "./schema";
 import { DEMO, api, ApiError, type Me } from "../api";
-import { migrateDB } from "./migrate";
+import { migrateDB, migrateSchemas } from "./migrate";
+import { localAccess } from "./diagrams";
 import { catalogOf, setCurrentCatalog, type DeviceCatalog } from "./catalog";
 import { mergeScopes, readable, writable, has, type Scopes } from "./scopes";
 
@@ -29,7 +30,7 @@ function loadLocal(): DB {
     const raw = localStorage.getItem(KEY);
     if (raw) {
       const db = JSON.parse(raw) as DB;
-      if (db.version === 5) return db;
+      if (db.version === 5) return migrateSchemas(db);
     }
     // Données saisies dans l'ancienne démo DynSI : reprises au nouveau format
     const old = localStorage.getItem(OLD_KEY);
@@ -77,7 +78,16 @@ interface Store {
   reviewEntity(id: string, action: "done" | "question", text?: string): void;
   answerQuestion(id: string, text: string): void;
   watchMarket(id: string): Promise<{ ok: boolean; prompt?: string; error?: string }>;
-  publishDiagram(id: string): void;
+  /** Lot 3 : identité de la personne pour les schémas (en démonstration, son nom) */
+  diagramMe(): string;
+  /** Schémas que la personne peut ouvrir, avec son droit */
+  myDiagrams(): (Diagram & { access: DiagramAccess })[];
+  setDiagramShares(id: string, shares: DiagramShare[]): Promise<boolean>;
+  transferDiagram(id: string, to: string, toName?: string): Promise<boolean>;
+  /** Plan d'infrastructure enregistré par l'éditeur Atlas : mis à jour ici sans nouvel envoi */
+  setDiagramGraph(id: string, graph: InfraGraph, generation: number, updatedAt?: string): void;
+  /** Schéma rechargé après un conflit d'enregistrement (point 69) */
+  diagramReload: Record<string, number>;
   username(): string;
   validateEntity(id: string): void;
   notify(msg: string, kind?: "ok" | "warn" | "err"): void;
@@ -104,9 +114,15 @@ interface Store {
   createMany(inputs: (Partial<Entity> & { type: EntityType; name: string })[], label: string): Entity[];
   /** Administrateurs : catalogue des types de matériel */
   /** Échéance de la collecte (point 12) et début de la revue périodique des outils (point 34) */
-  setCollect(v: { deadline?: string; reviewSince?: string }): void;
+  setCollect(v: { deadline?: string; reviewSince?: string; target?: string }): void;
   setCatalog(c: DeviceCatalog): void;
+  /** Parc & PRA et Arrivées : masquées tant qu'un administrateur ne les réaffiche pas (point 54) */
+  fleetOn(): boolean;
+  setFleet(on: boolean): void;
 }
+
+/** Dernier conflit d'enregistrement par schéma (point 69) */
+const conflictAt: Record<string, number> = {};
 
 export const useStore = create<Store>((set, get) => {
   const commit = (fn: (db: DB) => void) => {
@@ -218,14 +234,68 @@ export const useStore = create<Store>((set, get) => {
         return { ok: false, error: err.message, prompt: err.data?.prompt };
       }
     },
-    publishDiagram(id) {
+    diagramReload: {},
+    setDiagramGraph(id, graph, generation, updatedAt) {
       commit((d) => {
         const dg = d.diagrams.find((x) => x.id === id);
         if (!dg) return;
-        dg.published = true;
-        audit(d, { action: "modification", target: dg.name, targetType: "schéma", targetId: id, detail: "Schéma publié : visible de tous" });
+        dg.graph = graph;
+        dg.generation = generation;
+        dg.updatedAt = updatedAt || now();
+        dg.updatedBy = d.currentUser;
       });
-      remote(() => api.post(`/api/diagrams/${encodeURIComponent(id)}/publish`));
+    },
+    diagramMe() {
+      return DEMO ? get().db.currentUser : get().username();
+    },
+    myDiagrams() {
+      const st = get();
+      const out: (Diagram & { access: DiagramAccess })[] = [];
+      for (const d of st.db.diagrams) {
+        const a = DEMO ? localAccess(st.db, d, st.diagramMe(), undefined, st.role(), st.scopes()) : d.access;
+        if (a) out.push({ ...d, access: a });
+      }
+      return out;
+    },
+    async setDiagramShares(id, shares) {
+      if (!DEMO) {
+        try {
+          await api.put(`/api/diagrams/${encodeURIComponent(id)}/shares`, { shares });
+        } catch (e: any) {
+          get().notify(e.message || "Partage refusé", "err");
+          return false;
+        }
+      }
+      commit((d) => {
+        const dg = d.diagrams.find((x) => x.id === id);
+        if (!dg) return;
+        dg.shares = shares;
+        audit(d, { action: "modification", target: dg.name, targetType: "schéma", targetId: id, detail: shares.length ? `Partages : ${shares.length}` : "Schéma redevenu privé" });
+      });
+      if (!DEMO) await get().bootstrap();
+      return true;
+    },
+    async transferDiagram(id, to, toName) {
+      if (!DEMO) {
+        try {
+          await api.post(`/api/diagrams/${encodeURIComponent(id)}/transfer`, { to });
+        } catch (e: any) {
+          get().notify(e.message || "Transfert refusé", "err");
+          return false;
+        }
+        await get().bootstrap();
+        return true;
+      }
+      commit((d) => {
+        const dg = d.diagrams.find((x) => x.id === id);
+        if (!dg) return;
+        const from = dg.ownerName || dg.owner;
+        dg.owner = to;
+        dg.ownerName = toName || to;
+        dg.shares = (dg.shares || []).filter((s) => !(s.kind === "user" && s.principal === to));
+        audit(d, { action: "modification", target: dg.name, targetType: "schéma", targetId: id, detail: `Propriété transférée de ${from} à ${toName || to}` });
+      });
+      return true;
     },
     validateEntity(id) {
       commit((d) => {
@@ -369,32 +439,58 @@ export const useStore = create<Store>((set, get) => {
     },
     upsertDiagram(dg) {
       const prev = get().db.diagrams.find((x) => x.id === dg.id);
+      const asked = Date.now();
       commit((d) => {
         const i = d.diagrams.findIndex((x) => x.id === dg.id);
         if (i >= 0) d.diagrams[i] = dg;
         else {
-          // Un nouveau schéma est un brouillon personnel jusqu'à sa publication
-          if (dg.published === undefined) Object.assign(dg, { published: false, owner: get().username() });
+          // Point 59 : un nouveau schéma est privé, à son auteur
+          if (!dg.owner) Object.assign(dg, { owner: get().diagramMe(), ownerName: d.currentUser, published: false, shares: [] });
+          dg.kind = dg.kind || "applicatif";
+          dg.access = "owner";
           d.diagrams.unshift(dg);
-          audit(d, { action: "création", target: dg.name, targetType: "schéma", targetId: dg.id });
+          audit(d, { action: "création", target: dg.name, targetType: "schéma", targetId: dg.id, detail: "Privé" });
         }
       });
       if (dg.pendingSkeleton && !dg.elements.length) return; // converti à l'ouverture du Studio
+      const url = `/api/diagrams/${encodeURIComponent(dg.id)}`;
+      const current = () => get().db.diagrams.find((x) => x.id === dg.id);
+      const setGen = (g: number) => set((s) => ({ db: { ...s.db, diagrams: s.db.diagrams.map((x) => (x.id === dg.id ? { ...x, generation: g } : x)) } }));
+      const body = () => ({ name: dg.name, description: dg.description, elements: dg.elements, files: dg.files || {}, kind: dg.kind, infraView: dg.infraView, generation: current()?.generation ?? 0, ...(!prev ? { site: dg.site, graph: dg.graph } : {}) });
       remote(async () => {
-        const prevRevs = prev?.revisions || [];
-        const added = dg.revisions.filter((r) => !prevRevs.some((p) => p.n === r.n));
-        if (!added.length) await api.put(`/api/diagrams/${encodeURIComponent(dg.id)}`, { name: dg.name, description: dg.description, elements: dg.elements, files: dg.files || {} });
-        // Nouvelle version : le serveur numérote, horodate et scelle (SHA-256)
-        for (const r of added) {
-          await api.put(`/api/diagrams/${encodeURIComponent(dg.id)}`, { name: dg.name, description: dg.description, elements: dg.elements, files: dg.files || {} });
-          await api.post(`/api/diagrams/${encodeURIComponent(dg.id)}/revisions`, { comment: r.comment, status: r.status, elements: r.elements });
+        // Un conflit a eu lieu après cette demande : elle porte sur l'ancienne version, on ne l'envoie pas
+        if ((conflictAt[dg.id] || 0) > asked) return;
+        try {
+          const prevRevs = prev?.revisions || [];
+          const added = dg.revisions.filter((r) => !prevRevs.some((p) => p.n === r.n));
+          if (!added.length) {
+            const r = await api.put(url, body());
+            if (typeof r?.generation === "number") setGen(r.generation);
+          }
+          // Nouvelle version : le serveur numérote, horodate et scelle (SHA-256)
+          for (const r of added) {
+            const w = await api.put(url, body());
+            if (typeof w?.generation === "number") setGen(w.generation);
+            await api.post(`${url}/revisions`, { comment: r.comment, status: r.status, elements: r.elements });
+          }
+          // Changements de statut
+          for (const r of dg.revisions) {
+            const p = prevRevs.find((x) => x.n === r.n);
+            if (p && p.status !== r.status) await api.patch(`${url}/revisions/${r.n}`, { status: r.status });
+          }
+          if (added.length) await get().bootstrap();
+        } catch (e: any) {
+          if (e?.code !== "DIAGRAM_CONFLICT") throw e;
+          // Point 69 : rien n'est écrasé. Notre version part dans un schéma à part, la sienne s'affiche.
+          conflictAt[dg.id] = Date.now();
+          const copyId = uid("dgm");
+          const stamp = new Date().toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" });
+          const copyName = `${dg.name} (ma version du ${stamp})`;
+          await api.put(`/api/diagrams/${encodeURIComponent(copyId)}`, { name: copyName, description: dg.description, elements: dg.elements, files: dg.files || {}, kind: dg.kind, infraView: dg.infraView });
+          await get().bootstrap();
+          set((s) => ({ diagramReload: { ...s.diagramReload, [dg.id]: (s.diagramReload[dg.id] || 0) + 1 } }));
+          get().notify(`${e.data?.updatedBy || "Une autre personne"} a enregistré ce schéma pendant que vous le modifiiez : ses changements sont affichés. Les vôtres sont gardés dans « ${copyName} », dans Mes schémas.`, "warn");
         }
-        // Changements de statut
-        for (const r of dg.revisions) {
-          const p = prevRevs.find((x) => x.n === r.n);
-          if (p && p.status !== r.status) await api.patch(`/api/diagrams/${encodeURIComponent(dg.id)}/revisions/${r.n}`, { status: r.status });
-        }
-        if (added.length) await get().bootstrap();
       });
     },
     deleteDiagram(id) {
@@ -432,12 +528,22 @@ export const useStore = create<Store>((set, get) => {
       return out;
     },
     setCollect(v) {
-      const value = { deadline: v.deadline || null, reviewSince: v.reviewSince || null };
+      const value = { deadline: v.deadline || null, reviewSince: v.reviewSince || null, target: v.target || null };
       commit((d) => {
         d.settings = { ...(d.settings || {}), collect: value };
-        audit(d, { action: "modification", target: "Collecte", detail: `Échéance : ${value.deadline || "aucune"} · revue depuis : ${value.reviewSince || "aucune"}` });
+        audit(d, { action: "modification", target: "Collecte", detail: `Objectif : ${value.target || "aucun"} · échéance : ${value.deadline || "aucune"} · revue depuis : ${value.reviewSince || "aucune"}` });
       });
-      remote(() => api.put("/api/settings/collect", { value: { deadline: value.deadline || "", reviewSince: value.reviewSince || "" } }));
+      remote(() => api.put("/api/settings/collect", { value: { deadline: value.deadline || "", reviewSince: value.reviewSince || "", target: value.target || "" } }));
+    },
+    fleetOn() {
+      return get().db.settings?.modules?.fleet === true;
+    },
+    setFleet(on) {
+      commit((d) => {
+        d.settings = { ...(d.settings || {}), modules: { fleet: on } };
+        audit(d, { action: "modification", target: "Pages affichées", detail: `Parc & PRA et Arrivées : ${on ? "affichées" : "masquées"}` });
+      });
+      remote(() => api.put("/api/settings/modules", { value: { fleet: on } }));
     },
     setCatalog(c) {
       commit((d) => {
@@ -454,12 +560,10 @@ export const useStore = create<Store>((set, get) => {
       remote(() => api.put(`/api/custom-fields/${type}`, { fields }));
     },
     setUser(name) {
-      const roles: Record<string, DB["demoRole"]> = { "Rémi (Méthodes & Process)": "admin", "Raphaël (DSI)": "editor", "Lionel (déclarant infra)": "declarant", "Équipe dev (déclarant)": "declarant", "Contributeur Qualité": "business", "Référent GazElec (déclarant)": "declarant" };
-      const scopes: Record<string, Scopes> = { "Lionel (déclarant infra)": PRESETS_DEMO.infra, "Équipe dev (déclarant)": PRESETS_DEMO.dev };
       commit((d) => {
         d.currentUser = name;
-        d.demoRole = roles[name] || "declarant";
-        d.demoScopes = scopes[name] || {};
+        d.demoRole = DEMO_ROLES[name] || "declarant";
+        d.demoScopes = DEMO_SCOPES[name] || {};
       });
     },
     reset(kind = "starter") {
@@ -468,7 +572,7 @@ export const useStore = create<Store>((set, get) => {
       persistLocal(db);
     },
     importDB(db) {
-      if (db.version !== 5) db = migrateDB(db);
+      db = db.version !== 5 ? migrateDB(db) : migrateSchemas(db);
       set({ db });
       persistLocal(db);
     },
@@ -481,10 +585,16 @@ useStore.subscribe((s, prev) => {
   if (s.db.settings !== prev.db.settings) setCurrentCatalog(catalogOf(s.db));
 });
 
+// Mêmes périmètres que les comptes de démonstration du serveur
 const PRESETS_DEMO: Record<string, Scopes> = {
-  infra: { solutions: "write", cartographie: "read", infra: "write", parc: "write" },
-  dev: { solutions: "write", cartographie: "write", flux: "write", infra: "read" },
+  infra: { solutions: "write", usages: "read", cartographie: "read", studio: "read", infra: "write", parc: "write" },
+  dev: { solutions: "write", usages: "read", cartographie: "read", studio: "write", flux: "write", infra: "read" },
 };
+const DEMO_ROLES: Record<string, NonNullable<DB["demoRole"]>> = { "Rémi (Méthodes & Process)": "admin", "Raphaël (DSI)": "editor", "Lionel (déclarant infra)": "declarant", "Équipe dev (déclarant)": "declarant", "Contributeur Qualité": "business", "Référent GazElec (déclarant)": "declarant" };
+const DEMO_SCOPES: Record<string, Scopes> = { "Lionel (déclarant infra)": PRESETS_DEMO.infra, "Équipe dev (déclarant)": PRESETS_DEMO.dev };
+/** Démonstration : les personnes à qui partager un schéma */
+export const demoPeople = () =>
+  Object.entries(DEMO_ROLES).map(([name, role]) => ({ username: name, name, role, scopes: DEMO_SCOPES[name] || {} }));
 const REVIEW_KEYS = ["review", "reviewBy", "reviewByName", "reviewAt", "reviewFields", "dsiQuestion", "dsiQuestionBy", "dsiQuestionAt", "dsiAnswer", "dsiAnswerAt"];
 
 export const byType = (db: DB, t: EntityType) => Object.values(db.entities).filter((e) => e.type === t).sort((a, b) => a.name.localeCompare(b.name, "fr"));

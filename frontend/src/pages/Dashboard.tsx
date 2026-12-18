@@ -1,4 +1,5 @@
 import { completeness, directionOf, euro, isolatedCritical, monthlyCost, solTypeLabel } from "../model/solution";
+import { interviewSummary } from "../ui/InterviewTracker";
 import { fieldsFor } from "../model/schema";
 import React, { useMemo } from "react";
 import { byType, useStore } from "../model/store";
@@ -6,6 +7,8 @@ import type { DB, Entity } from "../model/types";
 import { CRIT_COLOR, TYPES, VENDOR_QUESTIONS, riskScore } from "../model/schema";
 import { Badge, Bar, Card, EntityLink, Icon, Stat, fmtDate } from "../ui/kit";
 import { go } from "../ui/nav";
+import { collectReport, pct } from "../model/collect";
+import { collectReportCSV, openCollectReport } from "../ui/CollectReport";
 
 /** Complétude d'une fiche Solution : les 10 questions DynMap (10 % chacune). */
 export function appCompleteness(_db: DB, a: Entity) {
@@ -44,24 +47,28 @@ export default function Dashboard() {
     const nisA = db.assessments.filter((a) => nisReqs.includes(a.requirementId) && a.status !== "Non évalué" && a.status !== "Non applicable");
     const conf = nisA.filter((a) => a.status === "Conforme").length + nisA.filter((a) => a.status === "Partiel").length * 0.5;
     const pending = db.discovery.filter((d) => d.status === "À qualifier");
-    const completeness = apps.length ? Math.round(apps.reduce((s, a) => s + appCompleteness(db, a).score, 0) / apps.length) : 0;
+    // Indicateurs calculés sur les solutions encore actives, validées ou non (point 83)
+    const live = apps.filter((a) => a.f.status !== "Décommissionnée");
+    const completeness = live.length ? Math.round(live.reduce((s, a) => s + appCompleteness(db, a).score, 0) / live.length) : 0;
+    const monthly = live.reduce((s, a) => s + monthlyCost(a.f), 0);
+    const pendingLive = live.filter((a) => a.f.validation === "À valider").length;
     const orphanApps = apps.filter((a) => !a.f.ownerService);
     const vendors = byType(db, "vendor");
     const weakVendors = vendors.filter((v) => (v.f.criticality === "Élevée" || v.f.criticality === "Vitale") && (vendorScore(db, v.id) ?? 0) < 60);
     const isolated = apps.map((a) => [a, isolatedCritical(a)] as const).filter(([, why]) => why.length);
     const incomplete = apps.filter((a) => a.f.status !== "Décommissionnée" && appCompleteness(db, a).score < 50).sort((x, y) => appCompleteness(db, x).score - appCompleteness(db, y).score);
-    return { apps, prod, flows, unq, clear, infra, eos, risks, high, nisA, conf, pending, completeness, orphanApps, vendors, weakVendors, isolated, incomplete };
+    return { apps, live, monthly, pendingLive, prod, flows, unq, clear, infra, eos, risks, high, nisA, conf, pending, completeness, orphanApps, vendors, weakVendors, isolated, incomplete };
   }, [db]);
 
   const domains = useMemo(() => {
     const m = new Map<string, number>();
-    for (const a of k.apps) {
+    for (const a of k.live) {
       const d = directionOf(db, a.f.ownerService);
       const n = d?.f.kind === "Direction" ? d.name : "Direction non renseignée";
       m.set(n, (m.get(n) || 0) + 1);
     }
     return [...m.entries()].sort((a, b) => b[1] - a[1]);
-  }, [db, k.apps]);
+  }, [db, k.live]);
   const maxDom = Math.max(...domains.map((d) => d[1]), 1);
   const nisPct = k.nisA.length ? Math.round((k.conf / k.nisA.length) * 100) : 0;
 
@@ -111,9 +118,12 @@ export default function Dashboard() {
         </div>
       )}
 
+      {canWrite("validate") && <CollectCard />}
+
       {canWrite("validate") && declared.length > 0 && (
+        <div id="a-confirmer" style={{ scrollMarginTop: 80 }}>
         <Card title={<>Fiches à confirmer <Badge color="#b45309">{declared.length}</Badge></>} className="mb">
-          <p className="muted small">Solutions pré-remplies par la DSI ou déclarées par les référents métier. Vérifiez la fiche avec la direction concernée (voir « Qui utilise quoi ? »), complétez-la, puis validez : elle entre alors dans les coûts et les tableaux de bord.</p>
+          <p className="muted small">Solutions pré-remplies par la DSI ou déclarées par les référents métier. Vérifiez la fiche avec la direction concernée (voir « Qui utilise quoi ? »), complétez-la, puis validez-la. En attendant, elle compte déjà dans les coûts et les tableaux de bord, avec la mention « non validée ».</p>
           <ul className="alerts">
             {(showAllDecl ? declared : declared.slice(0, 6)).map((e) => (
               <li key={e.id}>
@@ -137,6 +147,7 @@ export default function Dashboard() {
             </button>
           )}
         </Card>
+        </div>
       )}
       {canWrite("validate") && reviews.length > 0 && (
         <Card title={<>Modifications des déclarants à relire <Badge color="#0e7490">{reviews.length}</Badge></>} className="mb">
@@ -179,12 +190,11 @@ export default function Dashboard() {
       )}
       <div className="stats">
         <Stat label="Solutions en production" value={k.prod.length} sub={`${k.apps.length} au total · ${k.apps.filter((a) => a.f.criticality === "Vitale").length} vitales`} icon="AppWindow" tone="#0f172a" onClick={() => go("referentiel", { type: "application" })} />
-        <Stat label="Coût mensuel des solutions" value={euro(k.apps.filter((a) => a.f.validation !== "À valider").reduce((s, a) => s + monthlyCost(a.f), 0))} sub="voir coûts et dépendances" icon="Coins" onClick={() => go("couts")} />
+        <Stat label="Coût mensuel des solutions" value={euro(k.monthly)} sub={k.pendingLive ? `y compris ${k.pendingLive} fiche(s) non validée(s)` : "voir coûts et dépendances"} icon="Coins" onClick={() => go("couts")} />
         <Stat label="Complétude des fiches" value={`${k.completeness} %`} sub={<Bar value={k.completeness} color={k.completeness > 75 ? "#018752" : "#d97706"} />} icon="ListChecks" onClick={() => go("referentiel", { type: "application" })} />
-        <Stat label="Flux à qualifier" value={k.unq.length} sub={`${k.flows.length} flux · ${k.clear.length} non chiffré(s)`} icon="ArrowLeftRight" tone={k.unq.length ? "#d97706" : undefined} onClick={() => go("referentiel", { type: "flow" })} />
         <Stat label="Conformité NIS 2" value={`${nisPct} %`} sub={`${k.nisA.length} évaluations réalisées`} icon="ShieldCheck" tone={nisPct < 60 ? "#EF3125" : "#018752"} onClick={() => go("conformite")} />
         <Stat label="Risques élevés" value={k.high.length} sub={`${k.risks.length} risques au registre`} icon="ShieldAlert" tone={k.high.length ? "#EF3125" : undefined} onClick={() => go("risques")} />
-        <Stat label="Outils critiques isolés" value={k.isolated.length} sub="vitaux ou élevés, sans rechange ni relais technique" icon="TriangleAlert" tone={k.isolated.length ? "#EF3125" : undefined} onClick={() => go("referentiel", { type: "application" })} />
+        <Stat label="Outils critiques isolés" value={k.isolated.length} sub="vitaux ou élevés, sans repli ni relais technique" icon="TriangleAlert" tone={k.isolated.length ? "#EF3125" : undefined} onClick={() => go("referentiel", { type: "application" })} />
         <Stat label="Systèmes hors support" value={k.eos.length} sub={`${k.infra.length} composants d'infrastructure`} icon="CalendarX" tone={k.eos.length ? "#EF3125" : undefined} onClick={() => go("referentiel", { type: "infra" })} />
       </div>
 
@@ -238,7 +248,7 @@ export default function Dashboard() {
       <div className="grid-2">
         <Card title="Inventaire par couche">
           <div className="layers">
-            {(["process", "application", "data", "flow", "infra", "site", "actor", "vendor"] as const).map((t) => (
+            {(["application", "data", "infra", "site", "actor", "vendor"] as const).map((t) => (
               <button key={t} className="layer" onClick={() => go("referentiel", { type: t })} style={{ borderLeftColor: TYPES[t].color }}>
                 <Icon name={TYPES[t].icon} style={{ color: TYPES[t].color }} />
                 <span className="grow">{TYPES[t].plural}</span>
@@ -274,5 +284,126 @@ export default function Dashboard() {
         ))}
       </div>
     </div>
+  );
+}
+
+/**
+ * Bilan de la collecte par direction (point 82), exportable pour la direction générale.
+ * Maquette validée le 18 décembre : quatre chiffres clés, puis une barre par direction.
+ */
+function CollectCard() {
+  const db = useStore((s) => s.db);
+  const notify = useStore((s) => s.notify);
+  const { rows, all } = useMemo(() => collectReport(db), [db]);
+  const iv = useMemo(() => interviewSummary(db), [db]);
+  if (!all.total) return null;
+  const none = rows.find((r) => r.id === "__none");
+  const list = rows.filter((r) => r.id !== "__none").sort((x, y) => y.total - x.total || x.name.localeCompare(y.name, "fr"));
+  const max = Math.max(1, ...list.map((r) => r.total));
+  const dirCount = list.filter((r) => r.id !== "__all").length;
+  const essPct = pct(all.essentialsOk, all.total);
+  const toValidate = () => document.getElementById("a-confirmer")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  return (
+    <section className="card mb cb">
+      <header className="cb-h">
+        <h3>Bilan de la collecte</h3>
+        <button className="btn btn-sm" onClick={() => collectReportCSV(db)}>
+          <Icon name="Download" size={14} /> Excel (CSV)
+        </button>
+        <button className="btn btn-sm" onClick={() => openCollectReport(db) || notify("Autorisez l'ouverture de fenêtres pour ce site", "warn")}>
+          <Icon name="FileDown" size={14} /> À imprimer ou en PDF
+        </button>
+      </header>
+      <div className="cb-tiles">
+        <div className="cb-tile">
+          <span>Fiches recensées</span>
+          <b>{all.total}</b>
+          <small>
+            dans {dirCount} direction{dirCount > 1 ? "s" : ""}
+          </small>
+        </div>
+        <div className="cb-tile">
+          <span>L'essentiel complété</span>
+          <b>{essPct} %</b>
+          <small>
+            {all.essentialsOk} fiche{all.essentialsOk > 1 ? "s" : ""} sur {all.total}
+          </small>
+          <i className="cb-meter">
+            <i style={{ width: `${essPct}%` }} />
+          </i>
+        </div>
+        <div className="cb-tile">
+          <span>À valider</span>
+          <b className={all.toValidate ? "warn" : ""}>{all.toValidate}</b>
+          <small>déclarations en attente</small>
+          {all.toValidate > 0 && (
+            <button className="cb-link" onClick={toValidate}>
+              Valider →
+            </button>
+          )}
+        </div>
+        <div className="cb-tile">
+          <span>Entretiens</span>
+          <b>
+            {iv.done} / {iv.total}
+          </b>
+          <small>
+            directions{iv.planned ? ` · ${iv.planned} rendez-vous calé${iv.planned > 1 ? "s" : ""}` : ""}
+          </small>
+          <i className="cb-meter dark">
+            <i style={{ width: `${pct(iv.done, iv.total)}%` }} />
+          </i>
+          <button className="cb-link" onClick={() => go("parametres", { section: "collecte" })}>
+            Voir le suivi →
+          </button>
+        </div>
+      </div>
+      <div className="cb-legend">
+        <b>Par direction</b>
+        <span>
+          <i className="ok" /> essentiel complété
+        </span>
+        <span>
+          <i /> reste à compléter
+        </span>
+        <span className="muted">· longueur = nombre de fiches</span>
+      </div>
+      {list.map((r) => (
+        <div key={r.id} className="cb-row">
+          <div className="cb-name">{r.name}</div>
+          <div className="cb-barcell">
+            <i className="cb-bar" style={{ width: `${(100 * r.total) / max}%` }} title={`${r.essentialsOk} fiche(s) sur ${r.total} avec l'essentiel complété`}>
+              <i style={{ width: `${pct(r.essentialsOk, r.total)}%` }} />
+            </i>
+            <span>
+              <b>{r.essentialsOk}</b> / {r.total}
+            </span>
+          </div>
+          <div className="cb-pills">
+            {r.toValidate > 0 && <span className="cb-pill warn">{r.toValidate} à valider</span>}
+            {r.dsiToDo > 0 && (
+              <button className="cb-pill dsi" title="Hébergement, sécurité, PRA ou coût à compléter par la DSI" onClick={() => go("referentiel", { type: "application", dsi: "1" })}>
+                {r.dsiToDo} DSI
+              </button>
+            )}
+            {!r.toValidate && !r.dsiToDo && <span className="cb-done">✓ rien en attente</span>}
+          </div>
+        </div>
+      ))}
+      {none && (
+        <div className="cb-alert">
+          <span>
+            <b>
+              {none.total} fiche{none.total > 1 ? "s" : ""} sans direction
+            </b>{" "}
+            : à rattacher pour qu'elle{none.total > 1 ? "s comptent" : " compte"} dans le bilan.
+          </span>
+          <button className="link-plain" onClick={() => go("referentiel", { type: "application", dir: "__none", vue: "tout" })}>
+            Les voir
+          </button>
+        </div>
+      )}
+      <p className="cb-foot">L'essentiel : qui l'utilise, son coût et sa criticité. « DSI » : hébergement, sécurité, PRA ou coût à compléter par la DSI.</p>
+    </section>
   );
 }

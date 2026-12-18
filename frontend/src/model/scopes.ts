@@ -18,7 +18,7 @@ export const SCOPE_DEFS: { key: ScopeKey; label: string; group: string; read: st
   { key: "flux", group: "Cartographier", label: "Bases de données", read: "Consulter les bases de données", write: "Ajouter et modifier les bases de données" },
   { key: "usages", group: "Cartographier", label: "Qui utilise quoi ?", read: "Le tableau des directions et de leurs outils", write: "", readOnly: true },
   { key: "cartographie", group: "Cartographier", label: "Cartographie", read: "Les cartes : liens, impact, dépendances", write: "", readOnly: true, note: "liens entre solutions" },
-  { key: "studio", group: "Cartographier", label: "Studio de schémas", read: "Voir les schémas publiés", write: "Dessiner des schémas et les publier" },
+  { key: "studio", group: "Cartographier", label: "Schémas", read: "Voir les schémas partagés avec soi", write: "Dessiner des schémas et les partager" },
   { key: "couts", group: "Piloter", label: "Coûts & dépendances", read: "Coûts des solutions de sa direction", write: "", readOnly: true },
   { key: "conformite", group: "Piloter", label: "Conformité NIS 2", read: "Exigences et évaluations, onglet Conformité des fiches", write: "", readOnly: true },
   { key: "risques", group: "Piloter", label: "Risques", read: "Registre des risques", write: "", readOnly: true },

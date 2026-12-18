@@ -1,32 +1,15 @@
 import React, { useMemo, useState } from "react";
 import { byType, useStore } from "../model/store";
 import type { Entity } from "../model/types";
-import { completeness, directionOf, essentials, solutionDirections } from "../model/solution";
+import { completeness, directionOf, essentials, solutionDirections, solutionInUnit } from "../model/solution";
+import { DEMO, api } from "../api";
+import { itScopeOf } from "../model/collect";
+import { DIR_KEY, readDir } from "../model/myDirection";
 import { BulkDeclare } from "../ui/BulkDeclare";
 import { directions } from "../model/usage";
 import { Badge, Bar, Btn, Card, EntityLink, Icon, Stat, fmtDate, openEntity } from "../ui/kit";
 import { go } from "../ui/nav";
 import { QuestionItem } from "./Referential";
-import { SCOPE_DEFS, has, type ScopeKey } from "../model/scopes";
-import type { Page } from "../ui/nav";
-
-/** Pages ouvertes par chaque périmètre */
-const SCOPE_PAGES: Partial<Record<ScopeKey, [Page, string, string][]>> = {
-  flux: [["referentiel", "Bases de données", "Database"]],
-  usages: [["usages", "Qui utilise quoi ?", "Grid3x3"]],
-  cartographie: [
-    ["carto", "Cartographie", "Network"],
-    ["direction", "Carte de ma direction", "LayoutGrid"],
-  ],
-  studio: [["studio", "Studio de schémas", "PenTool"]],
-  couts: [["couts", "Coûts & dépendances", "Coins"]],
-  conformite: [["conformite", "Conformité NIS 2", "ShieldCheck"]],
-  risques: [["risques", "Risques", "ShieldAlert"]],
-  fournisseurs: [["fournisseurs", "Fournisseurs", "Handshake"]],
-  infra: [["capacite", "Capacité des serveurs", "Server"]],
-  parc: [["parc", "Parc & PRA", "Laptop"]],
-  arrivees: [["arrivees", "Arrivées", "UserPlus"]],
-};
 
 // =====================================================================
 // Tableau de bord du déclarant : ce que la DSI attend de lui pendant la
@@ -34,21 +17,10 @@ const SCOPE_PAGES: Partial<Record<ScopeKey, [Page, string, string][]>> = {
 // les questions de la DSI. Rien de la cartographie ni du pilotage.
 // =====================================================================
 
-const DIR_KEY = "dynmapsi.maDirection";
-const readDir = () => {
-  try {
-    return localStorage.getItem(DIR_KEY) || "";
-  } catch {
-    return "";
-  }
-};
-
 export default function DeclarantHome() {
   const db = useStore((s) => s.db);
   const me = useStore((s) => s.username)();
   const meName = useStore((s) => s.me?.display_name) || db.currentUser || "";
-  const scopes = useStore((s) => s.scopes)();
-  const extra = SCOPE_DEFS.filter((d) => d.key !== "solutions" && has(scopes, d.key));
   const dirs = useMemo(() => directions(db), [db]);
   const apps = byType(db, "application").filter((a) => a.f.status !== "Décommissionnée");
   const mineDeclared = apps.filter((a) => a.f.declaredBy === me);
@@ -69,8 +41,14 @@ export default function DeclarantHome() {
   const [dir, setDirState] = useState(myDir || readDir() || guess);
   const [bulk, setBulk] = useState(false);
   // Échéance de la collecte (point 12), réglée dans Paramètres
-  const deadline: string | undefined = db.settings?.collect?.deadline || undefined;
-  const daysLeft = deadline ? Math.ceil((new Date(deadline + "T23:59:59").getTime() - Date.now()) / 86400000) : undefined;
+  // Point 112 : un objectif (ex. 24 décembre) et une date limite (ex. 31 décembre)
+  const limit: string | undefined = db.settings?.collect?.deadline || undefined;
+  const target: string | undefined = db.settings?.collect?.target || undefined;
+  const left = (d?: string) => (d ? Math.ceil((new Date(d + "T23:59:59").getTime() - Date.now()) / 86400000) : undefined);
+  const aimTarget = !!target && (left(target) ?? -1) >= 0;
+  const deadline = aimTarget ? target : limit || target;
+  const daysLeft = left(deadline);
+  const dayMonth = (d: string) => new Date(d + "T12:00:00").toLocaleDateString("fr-FR", { day: "numeric", month: "long" });
   const setDir = (v: string) => {
     setDirState(v);
     try {
@@ -81,7 +59,7 @@ export default function DeclarantHome() {
   };
   const dirEnt = dir ? db.entities[dir] : undefined;
   const ofDir = dir ? apps.filter((a) => solutionDirections(db, a).includes(dir)) : [];
-  // L'essentiel (point 23) : identifier la solution, son coût, une solution de rechange
+  // L'essentiel (point 87) : qui l'utilise, son coût, sa dépendance
   const scored = ofDir.map((a) => ({ a, es: essentials(a.f, a.name), c: completeness(a.f, { declarant: true }) })).sort((x, y) => x.es.missing.length - y.es.missing.length || x.c.score - y.c.score).reverse();
   const toComplete = scored.filter((x) => !x.es.ok);
   const avg = scored.length ? Math.round((100 * scored.filter((x) => x.es.ok).length) / scored.length) : 0;
@@ -109,9 +87,7 @@ export default function DeclarantHome() {
       <div className="page-h">
         <div>
           <h1>Bonjour{first ? ` ${first}` : ""}</h1>
-          <p className="muted">
-            La DSI recense tous les outils utilisés chez Dyneff : logiciels, applications en ligne, fichiers Excel indispensables, équipements. Vous connaissez ceux de votre direction : complétez leurs fiches et ajoutez ceux qui manquent. « Je ne sais pas » est une réponse acceptée : la DSI complétera.
-          </p>
+          <p className="muted">La DSI recense tous les outils utilisés chez Dyneff : logiciels, applications en ligne, fichiers Excel indispensables, équipements. Vous connaissez ceux de votre direction.</p>
         </div>
         <div className="row gap-s">
           <Btn icon="Library" onClick={() => go("referentiel", dir ? { type: "application", dir } : { type: "application" })}>
@@ -133,39 +109,26 @@ export default function DeclarantHome() {
           <div>
             {daysLeft >= 0 ? (
               <>
-                <b>Collecte jusqu'au {new Date(deadline + "T12:00:00").toLocaleDateString("fr-FR", { day: "numeric", month: "long" })}</b> : encore {daysLeft} jour{daysLeft > 1 ? "s" : ""}.
+                {aimTarget ? (
+                  <>
+                    <b>Objectif le {dayMonth(target!)}</b>
+                    {limit && limit !== target ? <>, au plus tard le {dayMonth(limit)}</> : null}
+                  </>
+                ) : (
+                  <b>Collecte jusqu'au {dayMonth(deadline!)}</b>
+                )}{" "}
+                : encore {daysLeft} jour{daysLeft > 1 ? "s" : ""}.
               </>
             ) : (
-              <b>La collecte s'est terminée le {new Date(deadline + "T12:00:00").toLocaleDateString("fr-FR", { day: "numeric", month: "long" })}.</b>
+              <b>La collecte s'est terminée le {dayMonth(deadline!)}.</b>
             )}{" "}
-            Pour chaque outil, la DSI attend surtout trois choses : qui l'utilise, combien il coûte, et s'il existe une solution de rechange.
           </div>
         </div>
       )}
 
-      {extra.length > 0 && (
-        <Card title="Mes accès" className="mb">
-          <div className="decl-access">
-            {extra.map((d) => (
-              <div key={d.key}>
-                <div className="row gap-s">
-                  <b>{d.label}</b>
-                  <Badge color={scopes[d.key] === "write" ? "#018752" : "#64748b"}>{scopes[d.key] === "write" ? "ajout et modification" : "consultation"}</Badge>
-                </div>
-                <span className="small muted">{scopes[d.key] === "write" ? d.write : d.read}</span>
-                <div className="row gap-s wrap">
-                  {(SCOPE_PAGES[d.key] || []).map(([p, l, icon]) => (
-                    <Btn key={p + l} small icon={icon} onClick={() => go(p, p === "referentiel" ? { type: "data" } : {})}>
-                      {l}
-                    </Btn>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
-        </Card>
-      )}
+      <CommonTools />
 
+      {/* « Mes accès » retiré le 17 décembre : seul l'administrateur voit à quoi chacun a accès. */}
       <Card className="mb">
         <div className="row gap-m wrap">
           <label className="decl-dir">
@@ -304,6 +267,204 @@ export default function DeclarantHome() {
           </div>
         </div>
       </Card>
+      {dir && <QuickCheck dir={dir} />}
+      <InviteColleague />
     </div>
+  );
+}
+
+/** « Commande de fioul en ligne (site à identifier) » → nom + étiquette « nom exact à préciser » */
+const TBD = /\s*\((?:outil|site|logiciel|application)?\s*à identifier\)\s*$/i;
+const NO_KEY = (dir: string) => `dynmapsi.quickcheck.non.${dir}`;
+const readNo = (dir: string): string[] => {
+  try {
+    return JSON.parse(localStorage.getItem(NO_KEY(dir)) || "[]");
+  } catch {
+    return [];
+  }
+};
+
+/**
+ * Point 109 : les outils déjà déclarés par d'autres directions. Une question,
+ * Oui ou Non par outil (maquette validée le 18 décembre). Oui ajoute la direction
+ * à « Qui l'utilise » (annulable) ; Non masque l'outil sur ce navigateur.
+ */
+function QuickCheck({ dir }: { dir: string }) {
+  const db = useStore((s) => s.db);
+  const upsert = useStore((s) => s.upsertEntity);
+  const notify = useStore((s) => s.notify);
+  const [more, setMore] = useState(false);
+  const [showNo, setShowNo] = useState(false);
+  const [added, setAdded] = useState<string[]>([]);
+  const [no, setNoState] = useState<string[]>(() => readNo(dir));
+  const setNo = (v: string[]) => {
+    setNoState(v);
+    try {
+      localStorage.setItem(NO_KEY(dir), JSON.stringify(v));
+    } catch {}
+  };
+  const items = useMemo(
+    () =>
+      byType(db, "application")
+        // Les outils de l'IT (Active Directory, Microsoft 365…) sont l'affaire de la DSI (point 94)
+        .filter((a) => a.f.status !== "Décommissionnée" && !a.f.allCompany && itScopeOf(a) !== "Outil IT (DSI)" && (added.includes(a.id) || !solutionInUnit(db, a, dir)))
+        .map((a) => ({ a, dirs: solutionDirections(db, a).filter((d) => d !== dir) }))
+        .filter((x) => x.dirs.length > 0)
+        .sort((x, y) => y.dirs.length - x.dirs.length || x.a.name.localeCompare(y.a.name, "fr")),
+    [db, dir, added]
+  );
+  if (!items.length) return null;
+  const answered = items.filter((x) => added.includes(x.a.id) || no.includes(x.a.id)).length;
+  const hidden = items.filter((x) => no.includes(x.a.id) && !added.includes(x.a.id));
+  const open = items.filter((x) => !no.includes(x.a.id) || added.includes(x.a.id));
+  const shown = more ? open : open.slice(0, 12);
+  const dirName = db.entities[dir]?.name || "Votre direction";
+  const yes = (a: Entity) => {
+    upsert({ ...a, f: { ...a.f, userServices: [...new Set([...(a.f.userServices || []), dir])] } });
+    setAdded([...added, a.id]);
+    setNo(no.filter((x) => x !== a.id));
+    notify(`${dirName} ajoutée aux utilisateurs de ${a.name.replace(TBD, "")}`);
+  };
+  const undo = (a: Entity) => {
+    const cur = db.entities[a.id] || a;
+    upsert({ ...cur, f: { ...cur.f, userServices: (cur.f.userServices || []).filter((x: string) => x !== dir) } });
+    setAdded(added.filter((x) => x !== a.id));
+  };
+  const row = ({ a, dirs }: { a: Entity; dirs: string[] }, isNo = false) => {
+    const tbd = TBD.test(a.name);
+    const done = added.includes(a.id);
+    return (
+      <div key={a.id} className={`qc-row${done ? " yes" : ""}${isNo ? " no" : ""}`}>
+        <div className="qc-name">
+          <button className="link-plain" onClick={() => openEntity(a.id)}>
+            {a.name.replace(TBD, "")}
+          </button>
+          {tbd && <span className="qc-tag">nom exact à préciser</span>}
+          <div className="muted small">
+            Déjà utilisé par : {dirs.map((d) => db.entities[d]?.name).filter(Boolean).slice(0, 3).join(", ")}
+            {dirs.length > 3 ? "…" : ""}
+          </div>
+        </div>
+        {done ? (
+          <div className="qc-act">
+            <span className="qc-ok">
+              <Icon name="Check" /> Ajoutée à « Qui l'utilise »
+            </span>
+            <button className="link-plain small" onClick={() => undo(a)}>
+              Annuler
+            </button>
+          </div>
+        ) : isNo ? (
+          <div className="qc-act">
+            <span className="muted small">Vous avez répondu Non</span>
+            <Btn small onClick={() => yes(a)}>
+              En fait, oui
+            </Btn>
+          </div>
+        ) : (
+          <div className="qc-act">
+            <span className="muted small qc-ask">Votre direction l'utilise ?</span>
+            <Btn small onClick={() => yes(a)}>
+              Oui
+            </Btn>
+            <Btn small onClick={() => setNo([...no, a.id])}>
+              Non
+            </Btn>
+          </div>
+        )}
+      </div>
+    );
+  };
+  return (
+    <section className="card mt qc">
+      <header className="qc-h">
+        <div>
+          <h3>Ces outils, votre direction les utilise-t-elle ?</h3>
+          <p>
+            D'autres directions les ont déjà déclarés. Si vous vous en servez, même pour consulter, répondez <b>Oui</b>.
+          </p>
+        </div>
+        <div className="qc-count">
+          <span>
+            {answered} réponse{answered > 1 ? "s" : ""} sur {items.length}
+          </span>
+          <i>
+            <i style={{ width: `${(answered / items.length) * 100}%` }} />
+          </i>
+        </div>
+      </header>
+      {shown.map((x) => row(x))}
+      {open.length > shown.length && (
+        <div className="qc-foot">
+          <button className="link-plain" onClick={() => setMore(true)}>
+            Voir les {open.length - shown.length} autres
+          </button>
+        </div>
+      )}
+      {showNo && hidden.map((x) => row(x, true))}
+      {hidden.length > 0 && (
+        <div className="qc-foot">
+          {hidden.length} outil{hidden.length > 1 ? "s" : ""} répondu{hidden.length > 1 ? "s" : ""} « Non » {showNo ? "" : hidden.length > 1 ? "sont masqués" : "est masqué"}
+          {" · "}
+          <button className="link-plain" onClick={() => setShowNo(!showNo)}>
+            {showNo ? "Masquer" : "Afficher"}
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** Point 94 : les outils communs, déjà recensés par la DSI pour tout le monde */
+function CommonTools() {
+  const db = useStore((s) => s.db);
+  const common = useMemo(() => byType(db, "application").filter((a) => a.f.allCompany && a.f.status !== "Décommissionnée").sort((a, b) => a.name.localeCompare(b.name, "fr")), [db]);
+  if (!common.length) return null;
+  return (
+    <div className="callout mb">
+      <Icon name="CircleCheck" />
+      <div>
+        <b>Inutile de déclarer les outils communs : la DSI s'en charge.</b> Déjà recensés pour tous :{" "}
+        {common.slice(0, 15).map((a, i) => (
+          <React.Fragment key={a.id}>
+            {i > 0 && ", "}
+            <EntityLink e={a} />
+          </React.Fragment>
+        ))}
+        {common.length > 15 ? "…" : "."} Commencez par les outils critiques et propres à votre métier.
+      </div>
+    </div>
+  );
+}
+
+/** Point 110 : le référent demande un accès pour un collègue ; un administrateur valide */
+function InviteColleague() {
+  const notify = useStore((s) => s.notify);
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [busy, setBusy] = useState(false);
+  const send = async () => {
+    setBusy(true);
+    try {
+      if (!DEMO) await api.post("/api/colleague-access", { name, email });
+      notify("Demande envoyée : la DSI valide, puis votre collègue se connecte avec son compte Microsoft");
+      setName("");
+      setEmail("");
+    } catch (e: any) {
+      notify(e.message, "err");
+    }
+    setBusy(false);
+  };
+  return (
+    <Card title="Faire participer un collègue" className="mt">
+      <p className="muted small">Un collègue de votre direction peut déclarer avec vous. Indiquez son nom et son adresse : la DSI valide la demande, puis il se connecte avec son compte Microsoft.</p>
+      <div className="row gap-s wrap">
+        <input aria-label="Nom du collègue" placeholder="Prénom Nom" value={name} onChange={(e) => setName(e.target.value)} />
+        <input aria-label="E-mail du collègue" type="email" placeholder="prenom.nom@dyneff.fr" value={email} onChange={(e) => setEmail(e.target.value)} className="grow" />
+        <Btn kind="primary" icon="UserPlus" disabled={busy || !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(email.trim())} onClick={send}>
+          Demander l'accès
+        </Btn>
+      </div>
+    </Card>
   );
 }

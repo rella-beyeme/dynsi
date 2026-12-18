@@ -2,16 +2,18 @@ import React, { useMemo, useState } from "react";
 import { byType, useStore } from "../../model/store";
 import type { Entity } from "../../model/types";
 import { api } from "../../api";
-import { solutionInUnit } from "../../model/solution";
-import { slug } from "../../model/org";
+import { isWithin, solutionInUnit } from "../../model/solution";
+import { directions, orgUnits } from "../../model/usage";
+import { byOrgOrder, slug, unitLabel } from "../../model/org";
 import { Badge, Btn, EntityPicker, Icon, Modal } from "../../ui/kit";
 import { OrgSelect, type AdminUser } from "./AccessEditor";
 
 // =====================================================================
-// Directions et départements (point 17, maquette 4) : l'arbre à deux
-// niveaux de la liste validée le 8 décembre. On ajoute, renomme, déplace,
-// archive ou supprime ; avant de supprimer, les fiches et les personnes
-// rattachées sont déplacées vers l'élément choisi.
+// Directions et départements (point 17, maquette 4). Depuis le 16 décembre,
+// l'organigramme de décembre 2026 sur trois niveaux : direction, sous-direction
+// (Détail, Wholesale, Marchés, Ressources humaines) et équipes, chacune avec
+// son responsable. On ajoute, renomme, déplace, archive ou supprime ; avant de
+// supprimer, les fiches et les personnes rattachées sont déplacées.
 // =====================================================================
 
 const isUnit = (e: Entity) => e.type === "actor" && ["Direction", "Département", "Équipe"].includes(e.f.kind);
@@ -27,13 +29,23 @@ export function OrgTree({ users, reload }: { users: AdminUser[]; reload: () => v
   const [del, setDel] = useState<Entity | null>(null);
   const [rename, setRename] = useState("");
   const units = useMemo(() => Object.values(db.entities).filter(isUnit), [db]);
-  const dirs = units.filter((u) => u.f.kind === "Direction" && !u.f.parent).sort((a, b) => a.name.localeCompare(b.name, "fr"));
-  const kids = (id: string) => units.filter((u) => u.f.parent === id).sort((a, b) => a.name.localeCompare(b.name, "fr"));
+  // Ordre de l'organigramme ; une sous-direction passe avant les équipes
+  const dirs = useMemo(() => directions(db).concat(units.filter((u) => u.f.kind === "Direction" && !u.f.parent && u.f.archived)), [db, units]);
+  const kids = (id: string) => units.filter((u) => u.f.parent === id).sort(byOrgOrder);
+  const within = (id: string) => units.filter((u) => isWithin(db, u.id, id));
+  // Le mot « sous-direction » n'est pas employé (16 décembre) : la structure est gardée, l'étiquette suit le niveau
+  const tag = (e: Entity) => unitLabel(db.entities, e);
   const apps = byType(db, "application");
   const fiches = (id: string) => apps.filter((a) => !a.f.allCompany && solutionInUnit(db, a, id)).length;
-  const people = (id: string) => users.filter((u) => u.active && (u.org_unit === id || kids(id).some((k) => k.id === u.org_unit))).length;
+  const people = (id: string) => users.filter((u) => u.active && u.org_unit && isWithin(db, u.org_unit, id)).length;
   const nq = q.trim().toLowerCase();
-  const match = (e: Entity) => !nq || e.name.toLowerCase().includes(nq) || kids(e.id).some((k) => k.name.toLowerCase().includes(nq));
+  const hit = (e: Entity) => e.name.toLowerCase().includes(nq) || String(e.f.manager || "").toLowerCase().includes(nq);
+  const match = (e: Entity) => !nq || within(e.id).some(hit) || [...ancestors(e)].some(hit);
+  const ancestors = (e: Entity) => {
+    const out: Entity[] = [];
+    for (let p = e.f.parent, i = 0; p && db.entities[p] && i < 8; p = db.entities[p].f.parent, i++) out.push(db.entities[p]);
+    return out;
+  };
   const cur = sel ? db.entities[sel] : undefined;
 
   const addDirection = () => {
@@ -44,24 +56,36 @@ export function OrgTree({ users, reload }: { users: AdminUser[]; reload: () => v
     notify(`Direction « ${e.name} » ajoutée`);
   };
   const addDept = (dir: Entity) => {
-    const name = window.prompt(`Nom du nouveau département de ${dir.name}`);
+    const name = window.prompt(`Nom du nouveau département ou de la nouvelle équipe de ${dir.name}`);
     if (!name?.trim()) return;
     const e = upsert({ id: `org-${slug(name)}-${slug(dir.name).slice(0, 12)}`, type: "actor", name: name.trim(), f: { kind: "Département", parent: dir.id } });
     setSel(e.id);
-    notify(`Département « ${e.name} » ajouté à ${dir.name}`);
+    notify(`« ${e.name} » ajouté à ${dir.name}`);
   };
   const save = (e: Entity, patch: Partial<Entity>) => upsert({ ...e, ...patch, f: { ...e.f, ...(patch.f || {}) } });
 
   const node = (e: Entity, depth: number) => (
     <button key={e.id} type="button" className={`org-n ${sel === e.id ? "on" : ""} ${e.f.archived ? "archived" : ""}`} style={{ paddingLeft: 12 + depth * 24 }} onClick={() => (setSel(e.id), setRename(e.name))}>
-      {depth === 0 && <Icon name="Building" size={15} />}
-      <span className={depth === 0 ? "b" : ""}>{e.name}</span>
-      <span className="org-tag">{e.f.kind === "Direction" ? "Direction" : "Département"}</span>
+      {(depth === 0 || e.f.sub) && <Icon name="Building" size={15} />}
+      <span className={depth === 0 || e.f.sub ? "b" : ""}>{e.name}</span>
+      <span className={`org-tag${e.f.filiale ? " fil" : ""}`}>{tag(e)}</span>
+      {e.f.manager && <span className="muted small org-head">{e.f.manager}</span>}
       <span className="grow" />
-      <span className="muted small">
+      {e.f.filiale && (e.f.company && db.entities[e.f.company] ? <span className="muted small org-head">{db.entities[e.f.company].name}</span> : <span className="small org-head" style={{ color: "#B54708" }}>société à rattacher</span>)}
+      <span className="muted small" style={{ whiteSpace: "nowrap" }}>
         {fiches(e.id)} fiche{fiches(e.id) > 1 ? "s" : ""} · {people(e.id)} pers.
       </span>
     </button>
+  );
+
+  // Une branche : l'élément, puis ses équipes (trois niveaux au plus)
+  const branch = (e: Entity, depth: number): React.ReactNode => (
+    <React.Fragment key={e.id}>
+      {node(e, depth)}
+      {kids(e.id)
+        .filter((k) => (showArchived || !k.f.archived) && match(k))
+        .map((k) => branch(k, depth + 1))}
+    </React.Fragment>
   );
 
   return (
@@ -69,7 +93,7 @@ export function OrgTree({ users, reload }: { users: AdminUser[]; reload: () => v
       <div className="set-h">
         <div>
           <h2>Directions et départements</h2>
-          <p className="muted">L'organisation sert partout : rattacher une solution, filtrer le Référentiel et la capacité, rattacher une personne. Liste validée le 8 décembre, d'après l'organigramme de novembre 2026.</p>
+          <p className="muted">L'organisation sert partout : rattacher une solution, filtrer le Référentiel et la capacité, rattacher une personne. D'après l'organigramme de décembre 2026, revu avec François le 16 décembre : directions, départements et équipes, chacun avec son responsable. Un outil d'une équipe compte aussi pour son département et sa direction.</p>
         </div>
         <Btn kind="primary" icon="Plus" onClick={addDirection}>
           Ajouter une direction
@@ -86,24 +110,19 @@ export function OrgTree({ users, reload }: { users: AdminUser[]; reload: () => v
           {dirs
             .filter((d) => (showArchived || !d.f.archived) && match(d))
             .map((d) => (
-              <div key={d.id}>
-                {node(d, 0)}
-                {kids(d.id)
-                  .filter((k) => (showArchived || !k.f.archived) && (!nq || k.name.toLowerCase().includes(nq) || d.name.toLowerCase().includes(nq)))
-                  .map((k) => node(k, 1))}
-              </div>
+              <div key={d.id}>{branch(d, 0)}</div>
             ))}
         </div>
         <div className="stack">
           {!cur ? (
-            <div className="card muted">Choisissez une direction ou un département pour le renommer, le déplacer, lui ajouter un département, l'archiver ou le supprimer.</div>
+            <div className="card muted">Choisissez une direction, un département ou une équipe pour le renommer, le déplacer, lui ajouter une équipe, l'archiver ou le supprimer.</div>
           ) : (
             <div className="card">
               <div className="row gap-s mb-s">
                 <h3 className="grow" style={{ margin: 0 }}>
                   {cur.name}
                 </h3>
-                <Badge color="#018752">{cur.f.kind === "Direction" ? "Direction" : "Département"}</Badge>
+                <Badge color="#018752">{tag(cur)}</Badge>
                 {cur.f.archived && <Badge color="#94a3b8">archivé</Badge>}
               </div>
               <div className="form-grid">
@@ -117,35 +136,58 @@ export function OrgTree({ users, reload }: { users: AdminUser[]; reload: () => v
                   </div>
                 </label>
                 {cur.f.kind === "Direction" ? (
-                  <label>
+                  <label className="span2">
                     <span className="lbl">Société du groupe</span>
                     <EntityPicker value={cur.f.company} types={["actor"]} kinds={["Société du groupe"]} onChange={(v) => save(cur, { f: { company: v } })} />
                   </label>
                 ) : (
-                  <label>
+                  <label className="span2">
                     <span className="lbl">Rattaché à</span>
-                    <select value={cur.f.parent || ""} onChange={(e) => (save(cur, { f: { parent: e.target.value } }), notify("Département déplacé"))}>
-                      {dirs.map((d) => (
-                        <option key={d.id} value={d.id}>
-                          {d.name}
-                        </option>
-                      ))}
+                    <select value={cur.f.parent || ""} onChange={(e) => (save(cur, { f: { parent: e.target.value } }), notify("Déplacé"))}>
+                      {orgUnits(db)
+                        .filter((u) => u.depth < 2 && !isWithin(db, u.id, cur.id))
+                        .map((u) => (
+                          <option key={u.id} value={u.id}>
+                            {"\u00a0\u00a0\u00a0\u00a0".repeat(u.depth)}
+                            {u.name}
+                          </option>
+                        ))}
                     </select>
                   </label>
                 )}
-                <label>
+                {cur.f.kind !== "Direction" && (
+                  <label className="span2 row gap-s" style={{ alignItems: "flex-start", flexDirection: "row" }}>
+                    <input type="checkbox" checked={!!cur.f.sub} onChange={(e) => save(cur, { f: { sub: e.target.checked || undefined, filiale: e.target.checked ? undefined : cur.f.filiale } })} />
+                    <span>C'est une direction, rattachée à une autre (comme les Ressources humaines sous les Services Support)</span>
+                  </label>
+                )}
+                {cur.f.kind !== "Direction" && (
+                  <label className="span2 row gap-s" style={{ alignItems: "flex-start", flexDirection: "row" }}>
+                    <input type="checkbox" checked={!!cur.f.filiale} onChange={(e) => save(cur, { f: { filiale: e.target.checked || undefined, sub: e.target.checked ? undefined : cur.f.sub } })} />
+                    <span>C'est une filiale (comme Alegri sous les Filiales de détail)</span>
+                  </label>
+                )}
+                {cur.f.filiale && (
+                  <label className="span2">
+                    <span className="lbl">Société du groupe</span>
+                    <EntityPicker value={cur.f.company} types={["actor"]} kinds={["Société du groupe"]} onChange={(v) => save(cur, { f: { company: v } })} />
+                    <span className="muted small">Cocher la filiale dans « Qui l'utilise » ajoute aussi cette société aux sociétés utilisatrices.</span>
+                  </label>
+                )}
+                <label className="span2">
                   <span className="lbl">Responsable</span>
                   <input value={cur.f.manager || ""} placeholder="Prénom Nom" onChange={(e) => save(cur, { f: { manager: e.target.value || undefined } })} />
                 </label>
               </div>
               <p className="small mt">
                 <b>{fiches(cur.id)}</b> solution(s) et <b>{people(cur.id)}</b> personne(s) rattachée(s)
-                {cur.f.kind === "Direction" ? ", départements compris" : ""}.
+                {kids(cur.id).length ? ", départements et équipes compris" : ""}.
+                {cur.f.deputy ? ` Adjoint : ${cur.f.deputy}.` : ""}
               </p>
               <div className="row wrap gap-s mt-s">
-                {cur.f.kind === "Direction" && (
+                {ancestors(cur).length < 2 && (
                   <Btn small icon="Plus" onClick={() => addDept(cur)}>
-                    Ajouter un département
+                    Ajouter une équipe
                   </Btn>
                 )}
                 <Btn small icon={cur.f.archived ? "RotateCcw" : "Inbox"} onClick={() => (save(cur, { f: { archived: cur.f.archived ? undefined : true } }), notify(cur.f.archived ? "Remis dans les listes" : "Archivé : retiré des listes, l'historique est gardé"))}>
@@ -188,8 +230,8 @@ function DeleteUnit({ e, count, kids, onClose, onDone }: { e: Entity; count: num
     setBusy(true);
     try {
       if (count && into) {
-        // Les départements suivent dans la direction choisie ; tout le reste est rattaché à l'élément choisi
-        for (const k of Object.values(db.entities).filter((x) => x.type === "actor" && x.f.parent === e.id)) await api.put(`/api/entities/${encodeURIComponent(k.id)}`, { type: "actor", name: k.name, f: { ...k.f, parent: db.entities[into]?.f.kind === "Direction" ? into : db.entities[into]?.f.parent } });
+        // Les équipes rattachées suivent sous l'élément choisi ; tout le reste y est rattaché
+        for (const k of Object.values(db.entities).filter((x) => x.type === "actor" && x.f.parent === e.id)) await api.put(`/api/entities/${encodeURIComponent(k.id)}`, { type: "actor", name: k.name, f: { ...k.f, parent: into } });
         await api.post(`/api/entities/${encodeURIComponent(e.id)}/merge`, { into });
       } else delEntity(e.id);
       notify(`« ${e.name} » supprimé${count ? `, tout est rattaché à ${db.entities[into]?.name}` : ""}`, "warn");
@@ -215,7 +257,7 @@ function DeleteUnit({ e, count, kids, onClose, onDone }: { e: Entity; count: num
       {count ? (
         <div className="stack">
           <p>
-            Des fiches, des personnes{kids ? ` et ${kids} département(s)` : ""} y sont rattachées. Choisissez où les déplacer avant de supprimer.
+            Des fiches, des personnes{kids ? ` et ${kids} équipe(s)` : ""} y sont rattachées. Choisissez où les déplacer avant de supprimer.
           </p>
           <label>
             <span className="lbl">Déplacer vers</span>

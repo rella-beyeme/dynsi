@@ -1,4 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
+import { MaintenanceNotices, MaintenancePage, useMaintenance } from "./ui/Maintenance";
 import { useStore } from "./model/store";
 import { TYPES } from "./model/schema";
 import type { EntityType } from "./model/types";
@@ -11,8 +12,7 @@ import { go, useRoute, type Page } from "./ui/nav";
 import { DEMO, ROLE_LABEL, api } from "./api";
 import Dashboard from "./pages/Dashboard";
 import Referential from "./pages/Referential";
-import MapExplorer from "./pages/MapExplorer";
-import DirectionMap from "./pages/DirectionMap";
+import Carto from "./pages/Carto";
 import Compliance from "./pages/Compliance";
 import Risks from "./pages/Risks";
 import Vendors from "./pages/Vendors";
@@ -40,8 +40,7 @@ const NAV: { id: Page; label: string; icon: string; section?: string; roles?: Ro
   { id: "referentiel", label: "Référentiel SI", icon: "Library", section: "Cartographier", scope: "solutions" },
   { id: "usages", label: "Qui utilise quoi ?", icon: "Grid3x3", scope: "usages" },
   { id: "carto", label: "Cartographie", icon: "Network", scope: "cartographie" },
-  { id: "direction", label: "Carte d'une direction", icon: "LayoutGrid", scope: "cartographie" },
-  { id: "studio", label: "Studio de schémas", icon: "PenTool", scope: "studio" },
+  { id: "studio", label: "Schémas", icon: "PenTool", scope: "studio" },
   { id: "decouverte", label: "Découverte", icon: "Radar", roles: DSI },
   { id: "couts", label: "Coûts & dépendances", icon: "Coins", section: "Piloter", roles: PILOT, scope: "couts" },
   { id: "conformite", label: "Conformité NIS 2", icon: "ShieldCheck", roles: PILOT, scope: "conformite" },
@@ -56,9 +55,12 @@ const NAV: { id: Page; label: string; icon: string; section?: string; roles?: Ro
 /** Le déclarant voit son tableau de bord, le référentiel (section « Cartographier ») et
  *  les pages des périmètres que l'administrateur lui a ouverts. Les titres de section
  *  suivent les pages réellement affichées. */
-export function navFor(role: Role, scopes: Scopes = {}) {
+/** Pages masquées pour tous tant qu'un administrateur ne les réaffiche pas (point 54) ; les données restent en base */
+export const FLEET_PAGES: Page[] = ["parc", "arrivees"];
+export function navFor(role: Role, scopes: Scopes = {}, fleet = false) {
   // Invité : rien (il ne voit que la page d'attente)
-  const items = role === "guest" ? [] : role === "declarant" ? NAV.filter((n) => n.scope && has(scopes, n.scope)) : NAV.filter((n) => !n.roles || n.roles.includes(role));
+  const visible = NAV.filter((n) => fleet || !FLEET_PAGES.includes(n.id));
+  const items = role === "guest" ? [] : role === "declarant" ? visible.filter((n) => n.scope && has(scopes, n.scope)) : visible.filter((n) => !n.roles || n.roles.includes(role));
   const out: typeof NAV = [];
   let section: string | undefined;
   for (const n of NAV) {
@@ -72,11 +74,14 @@ export function navFor(role: Role, scopes: Scopes = {}) {
 
 export default function App() {
   const route = useRoute();
+  // Maintenance (maquettes validées le 18 décembre)
+  const maintenance = useMaintenance();
   const db = useStore((s) => s.db);
   const canWrite = useStore((s) => s.canWrite);
   const role = useStore((s) => s.role)();
   const scopes = useStore((s) => s.scopes)();
-  const nav = navFor(role, scopes);
+  const fleet = useStore((s) => s.fleetOn)();
+  const nav = navFor(role, scopes, fleet);
   const [openId, setOpenId] = useState<string>();
   const closePanel = useCallback(() => setOpenId(undefined), []);
   // Compléter une solution étape par étape, à la première étape pas finie
@@ -132,10 +137,7 @@ export default function App() {
       page = <Usage params={route.params} />;
       break;
     case "carto":
-      page = <MapExplorer params={route.params} onOpen={setOpenId} />;
-      break;
-    case "direction":
-      page = <DirectionMap params={route.params} onOpen={setOpenId} />;
+      page = <Carto params={route.params} onOpen={setOpenId} />;
       break;
     case "studio":
       page = (
@@ -163,10 +165,8 @@ export default function App() {
       page = <Capacity />;
       break;
     case "parc":
-      page = <Fleet />;
-      break;
     case "arrivees":
-      page = <Arrivals />;
+      page = pageId === "parc" ? <Fleet /> : <Arrivals />;
       break;
     case "journal":
       page = <Journal />;
@@ -177,6 +177,9 @@ export default function App() {
     default:
       page = role === "declarant" ? <DeclarantHome /> : <Dashboard />;
   }
+
+  const isAdminRole = role === "admin" || role === "superadmin";
+  if (maintenance.state === "active" && !isAdminRole) return <MaintenancePage m={maintenance} onBack={DEMO ? () => undefined : undefined} />;
 
   return (
     <div className="app">
@@ -211,6 +214,8 @@ export default function App() {
       </aside>
 
       <div className="main">
+        <InstanceBanner />
+        <MaintenanceNotices m={maintenance} admin={isAdminRole} />
         <header className="topbar">
           <button className="search" onClick={() => setPalette(true)}>
             <Icon name="Search" />
@@ -240,9 +245,11 @@ export default function App() {
   );
 }
 
+const FLEET_TYPES: EntityType[] = ["device", "profile", "arrival"];
 function NewMenu({ onPick }: { onPick: (t: EntityType) => void }) {
   const [open, setOpen] = useState(false);
   const canWrite = useStore((s) => s.canWrite);
+  const fleet = useStore((s) => s.fleetOn)();
   return (
     <div className="dropdown">
       <button className="btn btn-primary" onClick={() => setOpen(!open)}>
@@ -250,7 +257,7 @@ function NewMenu({ onPick }: { onPick: (t: EntityType) => void }) {
       </button>
       {open && (
         <div className="menu" onMouseLeave={() => setOpen(false)}>
-          {(["application", "infra", "data", "actor", "site", "vendor", "risk", "device", "profile", "arrival"] as EntityType[]).filter((t) => canWrite(t)).map((t) => (
+          {(["application", "infra", "data", "actor", "site", "vendor", "risk", "device", "profile", "arrival"] as EntityType[]).filter((t) => canWrite(t) && (fleet || !FLEET_TYPES.includes(t))).map((t) => (
             <button key={t} onClick={() => (onPick(t), setOpen(false))}>
               <Icon name={TYPES[t].icon} size={15} style={{ color: TYPES[t].color }} />
               {TYPES[t].label}
@@ -272,7 +279,7 @@ function Palette({ onClose, onOpen }: { onClose: () => void; onOpen: (id: string
       .filter((e) => !n || e.name.toLowerCase().includes(n) || (e.code || "").toLowerCase().includes(n) || (e.f.hostname || "").toLowerCase().includes(n) || (e.f.ip || "").includes(n))
       .slice(0, 12)
       .map((e) => ({ id: e.id, label: e.name, sub: TYPES[e.type].label, icon: TYPES[e.type].icon, color: TYPES[e.type].color, run: () => onOpen(e.id) }));
-    const pages = navFor(useStore.getState().role(), useStore.getState().scopes()).filter((p) => !n || p.label.toLowerCase().includes(n)).map((p) => ({ id: p.id, label: p.label, sub: "Aller à", icon: p.icon, color: "#64748b", run: () => (go(p.id), onClose()) }));
+    const pages = navFor(useStore.getState().role(), useStore.getState().scopes(), useStore.getState().fleetOn()).filter((p) => !n || p.label.toLowerCase().includes(n)).map((p) => ({ id: p.id, label: p.label, sub: "Aller à", icon: p.icon, color: "#64748b", run: () => (go(p.id), onClose()) }));
     return [...ents, ...pages].slice(0, 16);
   }, [q, db.entities]);
   return (
@@ -307,6 +314,24 @@ function Palette({ onClose, onOpen }: { onClose: () => void; onOpen: (id: string
   );
 }
 
+/** Bandeau qui distingue la version de test et la recette de la production. */
+function InstanceBanner() {
+  const [label, setLabel] = useState<string | null>(DEMO ? "Version de test : données de démonstration, gardées dans ce navigateur" : null);
+  useEffect(() => {
+    if (DEMO) return;
+    api
+      .get("/auth/providers")
+      .then((p: any) => setLabel(p?.instance || null))
+      .catch(() => {});
+  }, []);
+  if (!label) return null;
+  return (
+    <div className="instance-banner" role="status">
+      <Icon name="FlaskConical" size={15} /> {label}
+    </div>
+  );
+}
+
 const DEMO_USERS: [string, keyof typeof ROLE_LABEL][] = [
   ["Rémi (Méthodes & Process)", "admin"],
   ["Raphaël (DSI)", "editor"],
@@ -334,8 +359,9 @@ function UserMenu() {
         <div className="avatar">{(me?.display_name || db.currentUser || "?").slice(0, 1)}</div>
         <span className="user-n">
           {me?.display_name || db.currentUser}
-          {me && <small>{ROLE_LABEL[me.role]} · {{ entra: "Microsoft", ad: "Active Directory", dev: "Démo", local: "Compte DynMapSI" }[me.auth_source]}</small>}
-          {DEMO && <small>{ROLE_LABEL[db.demoRole || "admin"]} · démo</small>}
+          {/* Le rôle n'est affiché qu'aux administrateurs : seul l'administrateur sait à quoi chacun a accès (17 décembre) */}
+          {me && (me.role === "admin" || me.role === "superadmin") && <small>{ROLE_LABEL[me.role]} · {{ entra: "Microsoft", ad: "Active Directory", dev: "Démo", local: "Compte DynMapSI" }[me.auth_source]}</small>}
+          {DEMO && <small>{["admin", "superadmin"].includes(db.demoRole || "admin") ? `${ROLE_LABEL[db.demoRole || "admin"]} · ` : ""}démo</small>}
         </span>
       </button>
       {open && DEMO && (

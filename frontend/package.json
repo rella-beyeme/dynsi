@@ -11,6 +11,7 @@
     "@dagrejs/dagre": "^3.1.4",
     "@excalidraw/excalidraw": "0.18.0-9c2e462",
     "@xyflow/react": "^13.0.3",
+    "fflate": "^0.8.4",
     "lucide-react": "^1.80.0",
     "qrcode": "^1.5.4",
     "react": "^18.3.1",

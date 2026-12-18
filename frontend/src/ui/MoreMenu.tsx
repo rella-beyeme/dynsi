@@ -54,7 +54,7 @@ export function MoreMenu({ e, onClose, onWatch, small }: { e: Entity; onClose?: 
     outils.push({
       icon: "Compass",
       label: "Veille du marché",
-      title: "Chercher les solutions de rechange du marché à partir de la fiche",
+      title: "Chercher les solutions de repli du marché à partir de la fiche",
       run: async () => {
         notify("Veille du marché en cours…");
         const r = await watchMarket(e.id);

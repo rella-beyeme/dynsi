@@ -2,7 +2,8 @@ import React, { useMemo, useState } from "react";
 import { byType, useStore } from "../model/store";
 import type { Entity } from "../model/types";
 import { Badge, Bar, Card, EntityLink, Icon, Stat, fmtDate, openEntity } from "../ui/kit";
-import { activeAlternatives, annualCost, bestExit, completeness, directionOf, euro, licenseUsage, monthlyCost, noticeDeadline, realUsers, riskScore } from "../model/solution";
+import { contractCompanies } from "../model/fields";
+import { activeAlternatives, annualCost, bestExit, completeness, directionOf, euro, isPending, licenseUsage, monthlyCost, noticeDeadline, realUsers, riskScore, tacit } from "../model/solution";
 import { go } from "../ui/nav";
 
 // =====================================================================
@@ -19,17 +20,26 @@ const exitBucket = (f: Record<string, any>) => {
   if (d === undefined) return "Moyenne";
   return d <= 2 ? "Simple" : d === 3 ? "Moyenne" : "Difficile";
 };
+/** Fiche pas encore validée par la DSI : comptée, mais signalée (décision du 15 décembre, point 83). */
+const Pend = ({ e }: { e: Entity }) => (isPending(e) ? <Badge color="#b45309" title="Fiche pré-remplie ou déclarée, pas encore validée par la DSI">non validée</Badge> : null);
 const days = (iso?: string) => (iso ? Math.round((new Date(iso + "T00:00:00Z").getTime() - Date.now()) / 86400000) : undefined);
 
 export default function Costs() {
   const db = useStore((s) => s.db);
   const [cell, setCell] = useState<string>();
-  const sols = useMemo(() => byType(db, "application").filter((a) => a.f.status !== "Décommissionnée" && a.f.validation !== "À valider"), [db]);
+  const [onlyValid, setOnlyValid] = useState(false);
+  const all = useMemo(() => byType(db, "application").filter((a) => a.f.status !== "Décommissionnée"), [db]);
+  const pendingCount = all.filter(isPending).length;
+  const sols = useMemo(() => (onlyValid ? all.filter((a) => !isPending(a)) : all), [all, onlyValid]);
 
   const k = useMemo(() => {
-    const annual = sols.reduce((s, a) => s + annualCost(a.f), 0);
+    // Point 90 : une fiche refacturée par une autre direction est déjà comptée chez celle-ci
+    const rebilled = sols.filter((a) => a.f.funding === "Refacturée par une autre direction");
+    const annual = sols.reduce((s, a) => s + (rebilled.includes(a) ? 0 : annualCost(a.f)), 0);
+    // Point 95 : coût par salarié et par mois, quand l'effectif des sociétés est renseigné
+    const headcount = Object.values(db.entities).filter((e) => e.type === "actor" && e.f.kind === "Société du groupe" && !e.f.archived).reduce((s, e) => s + (Number(e.f.headcount) || 0), 0);
     const outsideDsi = sols.filter((a) => ["Budget du service", "Carte bancaire", "Note de frais"].includes(a.f.funding) || a.f.managedBy === "Service métier" || a.f.managedBy === "Ne sait pas");
-    const outsideCost = outsideDsi.reduce((s, a) => s + annualCost(a.f), 0);
+    const outsideCost = outsideDsi.reduce((s, a) => s + (rebilled.includes(a) ? 0 : annualCost(a.f)), 0);
     const deadlines = sols
       .map((a) => ({ a, end: a.f.contractEnd as string | undefined, notice: noticeDeadline(a.f) }))
       .filter((x) => x.end)
@@ -50,7 +60,7 @@ export default function Costs() {
     const trapped = sols.filter((a) => (a.f.criticality === "Vitale" || a.f.criticality === "Élevée") && !activeAlternatives(a.f).length);
     const ranked = [...sols].sort((x, y) => riskScore(y.f) - riskScore(x.f));
     const avgComp = sols.length ? Math.round(sols.reduce((s, a) => s + completeness(a.f).score, 0) / sols.length) : 0;
-    return { annual, outsideDsi, outsideCost, deadlines, soon, under, unused, trapped, ranked, avgComp };
+    return { rebilled, headcount,  annual, outsideDsi, outsideCost, deadlines, soon, under, unused, trapped, ranked, avgComp };
   }, [sols]);
 
   const matrix = useMemo(() => {
@@ -80,12 +90,13 @@ export default function Costs() {
 
   const companies = useMemo(() => {
     const list = Object.values(db.entities).filter((e) => e.type === "actor" && e.f.kind === "Société du groupe" && e.f.consolidation === "Intégration globale");
-    const used = new Set(sols.flatMap((a) => [a.f.contractEntity, ...(a.f.userEntities || [])]).filter(Boolean));
+    const used = new Set(sols.flatMap((a) => [...contractCompanies(a.f), ...(a.f.userEntities || [])]).filter(Boolean));
     return { list, without: list.filter((c) => !used.has(c.id)) };
   }, [db, sols]);
 
   const cellList = cell ? matrix.get(cell) || [] : [];
-  const unknown = [...matrix.entries()].filter(([x]) => x.startsWith("?|")).reduce((n, [, v]) => n + v.length, 0);
+  // Criticité absente ou « Je ne sais pas » : hors de la grille, mais comptée ici
+  const unknown = [...matrix.entries()].filter(([x]) => !(DEP as readonly string[]).includes(x.split("|")[0])).reduce((n, [, v]) => n + v.length, 0);
 
   return (
     <div className="page">
@@ -94,14 +105,30 @@ export default function Costs() {
           <h1>Coûts & dépendances</h1>
           <p className="muted">Ce que coûtent nos solutions, les contrats sur lesquels agir, et les solutions dont nous dépendons sans porte de sortie.</p>
         </div>
+        {pendingCount > 0 && (
+          <label className="row gap-s small" title="Les fiches pré-remplies ou déclarées comptent tant qu'elles ne sont pas validées ; cochez pour ne voir que les fiches validées par la DSI">
+            <input type="checkbox" checked={onlyValid} onChange={(e) => setOnlyValid(e.target.checked)} /> Fiches validées seulement
+          </label>
+        )}
       </div>
+      {pendingCount > 0 && !onlyValid && (
+        <p className="muted small mb">
+          {pendingCount} fiche(s) sur {all.length} ne sont pas encore validées par la DSI : elles sont comptées et marquées « non validée ».
+        </p>
+      )}
+      {k.rebilled.length > 0 && (
+        <p className="muted small mb">
+          {k.rebilled.length} fiche(s) refacturée(s) par une autre direction ne sont pas comptées dans les totaux : leur coût l'est déjà chez la direction qui paie.
+        </p>
+      )}
 
       <div className="stats">
-        <Stat label="Coût mensuel total" value={euro(k.annual / 12)} sub={`${euro(k.annual)} par an · ${sols.length} solutions`} icon="Coins" tone="#0f172a" />
+        <Stat label="Coût mensuel total" value={euro(k.annual / 12)} sub={`${euro(k.annual)} par an · ${sols.length} solutions${!onlyValid && pendingCount ? `, dont ${pendingCount} non validées` : ""}`} icon="Coins" tone="#0f172a" />
+        {k.headcount > 0 && <Stat label="Coût par salarié" value={euro(k.annual / k.headcount / 12)} sub={`par mois · ${k.headcount} salariés (effectifs des sociétés)`} icon="Users" />}
         <Stat label="Hors DSI" value={euro(k.outsideCost / 12)} sub={`par mois · ${k.outsideDsi.length} solutions payées ou gérées par les services`} icon="Euro" tone={k.outsideDsi.length ? "#d97706" : undefined} />
         <Stat label="Préavis dans moins de 6 mois" value={k.soon.length} sub="contrats à dénoncer ou renégocier" icon="CalendarX" tone={k.soon.length ? "#EF3125" : undefined} />
         <Stat label="Licences sous-utilisées" value={k.under.length} sub={`≈ ${euro(k.unused)} / mois de licences sans utilisateur`} icon="Gauge" tone={k.under.length ? "#d97706" : undefined} />
-        <Stat label="Critiques sans alternative" value={k.trapped.length} sub="criticité vitale ou élevée, aucune solution de rechange" icon="TriangleAlert" tone={k.trapped.length ? "#EF3125" : undefined} />
+        <Stat label="Critiques sans alternative" value={k.trapped.length} sub="criticité vitale ou élevée, aucune solution de repli" icon="TriangleAlert" tone={k.trapped.length ? "#EF3125" : undefined} />
         <Stat label="Fiches complètes" value={`${k.avgComp} %`} sub={<Bar value={k.avgComp} color={k.avgComp >= 75 ? "#018752" : "#d97706"} />} icon="ListChecks" />
       </div>
 
@@ -133,7 +160,10 @@ export default function Costs() {
           {cell && (
             <div className="row wrap gap-s mt-s">
               {cellList.map((a) => (
-                <EntityLink key={a.id} e={a} />
+                <span key={a.id} className="row gap-s">
+                  <EntityLink e={a} />
+                  <Pend e={a} />
+                </span>
               ))}
             </div>
           )}
@@ -159,7 +189,7 @@ export default function Costs() {
           <thead>
             <tr>
               <th>Solution</th>
-              <th>Société titulaire</th>
+              <th>Sociétés titulaires</th>
               <th>Échéance</th>
               <th>Dénoncer avant le</th>
               <th>Reconduction</th>
@@ -172,16 +202,16 @@ export default function Costs() {
               return (
                 <tr key={a.id} className="clickable" onClick={() => openEntity(a.id)}>
                   <td>
-                    <b>{a.name}</b>
+                    <b>{a.name}</b> <Pend e={a} />
                     {a.f.editor && <div className="muted small">{a.f.editor}</div>}
                   </td>
-                  <td>{a.f.contractEntity ? db.entities[a.f.contractEntity]?.name : <span className="muted">—</span>}</td>
+                  <td>{contractCompanies(a.f).length ? contractCompanies(a.f).map((x) => db.entities[x]?.name || x).join(", ") : <span className="muted">—</span>}</td>
                   <td>{fmtDate(end)}</td>
                   <td>
                     {fmtDate(notice)}{" "}
                     {d !== undefined && (d < 0 ? <Badge color="#94a3b8" title="Le délai de préavis est passé : le contrat court jusqu'à l'échéance (ou se reconduit s'il est tacite)">délai passé</Badge> : d <= 90 ? <Badge color="#EF3125">dans {d} j</Badge> : d <= 183 ? <Badge color="#d97706">dans {d} j</Badge> : null)}
                   </td>
-                  <td>{a.f.tacitRenewal ? "Tacite" : a.f.tacitRenewal === false ? "Non" : <span className="muted">—</span>}</td>
+                  <td>{tacit(a.f) ? "Tacite" : tacit(a.f) === false ? "Non" : <span className="muted">—</span>}</td>
                   <td className="num">{euro(annualCost(a.f))}</td>
                 </tr>
               );
@@ -208,7 +238,9 @@ export default function Costs() {
                 const ex = bestExit(a.f);
                 return (
                   <tr key={a.id} className="clickable" onClick={() => openEntity(a.id)}>
-                    <td>{a.name}</td>
+                    <td>
+                      {a.name} <Pend e={a} />
+                    </td>
                     <td>
                       <div className="row gap-s">
                         <Bar value={r} color={r >= 60 ? "#EF3125" : r >= 35 ? "#d97706" : "#018752"} />
@@ -260,7 +292,7 @@ export default function Costs() {
                 <li key={a.id}>
                   <Icon name="Building2" style={{ color: "#64748b" }} />
                   <div className="grow">
-                    <EntityLink e={a} />
+                    <EntityLink e={a} /> <Pend e={a} />
                     <div className="muted small">
                       {a.f.managedBy} · payé par {a.f.funding?.toLowerCase() || "?"} · {monthlyCost(a.f) ? euro(monthlyCost(a.f)) + " / mois" : "coût inconnu"}
                     </div>

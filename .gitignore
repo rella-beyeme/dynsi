@@ -13,6 +13,10 @@ certs/*
 
 # Sauvegardes et journaux
 backups/
+# Copies de secours chiffrées et clés (la clé privée ne va jamais sur le serveur ni dans le dépôt)
+secours/
+dynmapsi_secours_*.tar
+*prive*.pem
 *.dump
 *.sql.gz
 *.log
@@ -22,3 +26,4 @@ backups/
 Thumbs.db
 .vscode/
 .idea/
+deploy/maintenance/info.json

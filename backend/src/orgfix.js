@@ -1,8 +1,10 @@
 // =====================================================================
-// Référentiel des directions et départements (point 41, validé le 8 décembre)
+// Référentiel des directions et départements (point 41, validé le 8 décembre ;
+// version 3 du 16 décembre : organigramme de décembre 2026, revu avec François)
 // ---------------------------------------------------------------------
-// D'après l'organigramme de novembre 2026 seulement : 17 directions et
-// 45 départements. Appliqué une fois au démarrage :
+// 14 directions ; sous elles, des sous-directions (Détail, Wholesale, Marchés,
+// Ressources humaines) et des équipes, sur trois niveaux au plus. Chaque
+// structure porte son responsable. Appliqué une fois par version au démarrage :
 // - les équipes « Direction X » sont fusionnées dans leur direction ;
 // - les 9 agences de détail forment un seul département ;
 // - les filiales ne sont plus des départements : leurs fiches pointent vers
@@ -37,17 +39,25 @@ export async function applyOrgRef() {
     const keep = new Map(); // id → nom attendu
     for (const d of ORG_REF.directions) {
       keep.set(d.id, d.name);
+      // Version 3 : responsable (« manager », le champ Responsable de Paramètres) et adjoint de chaque direction (organigramme de décembre 2026)
+      // Un responsable ou un adjoint déjà saisi dans Paramètres est gardé : l'organigramme ne remplit que ce qui est vide
+      const df = { kind: "Direction" };
+      const dp = { ...(d.head ? { manager: d.head } : {}), ...(d.deputy ? { deputy: d.deputy } : {}) };
       await c.query(
-        `INSERT INTO entity (id, type, name, fields, source, created_by, updated_by) VALUES ($1,'actor',$2,$3,'import','Système','Système')
-         ON CONFLICT (id) DO UPDATE SET name=EXCLUDED.name, fields = entity.fields - 'parent' || '{"kind":"Direction"}'::jsonb, updated_at=now()`,
-        [d.id, d.name, { kind: "Direction" }]
+        `INSERT INTO entity (id, type, name, fields, source, created_by, updated_by) VALUES ($1,'actor',$2,$3::jsonb || $4::jsonb,'import','Système','Système')
+         ON CONFLICT (id) DO UPDATE SET name=EXCLUDED.name, fields = $4::jsonb || (entity.fields - 'parent' - 'sub') || $3::jsonb || jsonb_strip_nulls(jsonb_build_object('manager', nullif(entity.fields->>'manager',''), 'deputy', nullif(entity.fields->>'deputy',''))), updated_at=now()`,
+        [d.id, d.name, df, dp]
       );
+      // Un département peut dépendre d'un autre (sous-direction → équipes, point 119) : « parent » le dit, sinon c'est la direction
       for (const p of d.departments) {
         keep.set(p.id, p.name);
+        // Version 4 : une filiale est rangée sous sa direction et liée à sa société du groupe (« company »)
+        const pf = { kind: "Département", parent: p.parent || d.id, ...(p.sub ? { sub: true } : {}), ...(p.filiale ? { filiale: true } : {}), ...(p.company ? { company: p.company } : {}) };
+        const pp = p.head ? { manager: p.head } : {};
         await c.query(
-          `INSERT INTO entity (id, type, name, fields, source, created_by, updated_by) VALUES ($1,'actor',$2,$3,'import','Système','Système')
-           ON CONFLICT (id) DO UPDATE SET name=EXCLUDED.name, fields = entity.fields || EXCLUDED.fields, updated_at=now()`,
-          [p.id, p.name, { kind: "Département", parent: d.id }]
+          `INSERT INTO entity (id, type, name, fields, source, created_by, updated_by) VALUES ($1,'actor',$2,$3::jsonb || $4::jsonb,'import','Système','Système')
+           ON CONFLICT (id) DO UPDATE SET name=EXCLUDED.name, fields = $4::jsonb || (entity.fields - 'sub' - 'deputy') || $3::jsonb || jsonb_strip_nulls(jsonb_build_object('manager', nullif(entity.fields->>'manager',''))), updated_at=now()`,
+          [p.id, p.name, pf, pp]
         );
       }
     }
@@ -56,10 +66,23 @@ export async function applyOrgRef() {
     const byName = new Map([...keep].map(([id, n]) => [norm(n), id]));
     for (const d of ORG_REF.directions) byName.set(norm(d.name), d.id);
     const others = (await c.query("SELECT id, name, fields FROM entity WHERE type='actor' AND fields->>'kind' IN ('Direction','Équipe','Département','Service')")).rows;
+    // Direction de rattachement : dans la liste pour les entrées de la liste, par les « parent » pour un service fait à la main
+    const refDir = new Map();
+    for (const d of ORG_REF.directions) {
+      refDir.set(d.id, d.id);
+      for (const p of d.departments) refDir.set(p.id, d.id);
+    }
+    const parentOf = new Map(others.map((a) => [a.id, a.fields?.parent]));
+    const dirOf = (id) => {
+      for (let cur = id, i = 0; cur && i < 12; cur = parentOf.get(cur), i++) if (refDir.has(cur)) return refDir.get(cur);
+      return null;
+    };
     for (const a of others) {
       if (keep.has(a.id) || map.has(a.id)) continue;
       const hit = byName.get(norm(a.name));
-      if (hit) map.set(a.id, { into: hit, company: null });
+      // Même nom, mais seulement dans la même direction (ou sans rattachement) : un service homonyme d'une autre direction reste à part
+      const mine = dirOf(a.fields?.parent);
+      if (hit && (!mine || mine === refDir.get(hit))) map.set(a.id, { into: hit, company: null });
     }
     const existing = new Set((await c.query("SELECT id FROM entity WHERE id = ANY($1)", [[...map.keys()]])).rows.map((r) => r.id));
     for (const k of [...map.keys()]) if (!existing.has(k)) map.delete(k);
@@ -110,7 +133,7 @@ export async function applyOrgRef() {
   await q("INSERT INTO app_setting (key, value) VALUES ('orgRef', $1) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, updated_at=now()", [JSON.stringify({ version: ORG_REF.version })]);
   if (any)
     await q("INSERT INTO audit_log (username, action, target_label, detail) VALUES ('Système','import','Directions et départements', $1)", [
-      { text: `Liste validée le 8 décembre : 17 directions, 45 départements. ${summary.merged} doublon(s) fusionné(s), ${summary.refs} fiche(s) rattachée(s) de nouveau.` },
+      { text: `${ORG_REF.source} : ${ORG_REF.directions.length} directions, ${ORG_REF.directions.reduce((n, d) => n + d.departments.length, 0)} départements et équipes. ${summary.merged} doublon(s) fusionné(s), ${summary.refs} fiche(s) rattachée(s) de nouveau.` },
     ]);
   console.log(`[org] directions et départements à jour (${summary.merged} doublon(s) fusionné(s), ${summary.refs} fiche(s) reprises)`);
 }

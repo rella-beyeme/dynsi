@@ -33,7 +33,7 @@ function openSession(req, user) {
 }
 
 authRouter.get("/providers", (req, res) => {
-  res.json({ entra: config.entra.enabled, ad: config.ldap.enabled, local: config.localAuth, dev: config.devLogin, adDomain: config.ldap.domain || null });
+  res.json({ entra: config.entra.enabled, ad: config.ldap.enabled, local: config.localAuth, dev: config.devLogin, adDomain: config.ldap.domain || null, instance: config.instanceLabel || null });
 });
 
 authRouter.get("/me", async (req, res) => {

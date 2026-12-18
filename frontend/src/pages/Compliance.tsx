@@ -20,7 +20,7 @@ export default function Compliance() {
   const scope = (types: EntityType[]): Entity[] =>
     Object.values(db.entities)
       .filter((e) => types.includes(e.type) && (e.type !== "application" || fw !== "fw-nis2" || e.f.nis2))
-      .filter((e) => e.type !== "actor" || ["Direction", "Entité / filiale"].includes(e.f.kind))
+      .filter((e) => e.type !== "actor" || ["Direction", "Société du groupe", "Entité / filiale"].includes(e.f.kind))
       .sort((a, b) => a.name.localeCompare(b.name, "fr"));
 
   const reqs = db.requirements.filter((r) => r.frameworkId === fw);
@@ -91,6 +91,7 @@ export default function Compliance() {
           </div>
         </div>
       )}
+      <Deadlines />
       <Card pad={false}>
         <ul className="reqs">
           {stats.map((s) => (
@@ -212,3 +213,32 @@ function AddReq({ fw, onClose }: { fw: string; onClose: () => void }) {
 }
 
 export { Badge, Bar };
+
+/** Point 105 : échéances réglementaires déclarées sur les fiches (ex. dépôt des comptes avant le 1er septembre) */
+function Deadlines() {
+  const db = useStore((s) => s.db);
+  const rows = useMemo(() => Object.values(db.entities).filter((e) => e.type === "application" && e.f.status !== "Décommissionnée" && String(e.f.regulatoryDeadline || "").trim()).sort((a, b) => a.name.localeCompare(b.name, "fr")), [db.entities]);
+  if (!rows.length) return null;
+  return (
+    <Card title={<>Échéances réglementaires <Badge color="#0e7490">{rows.length}</Badge></>} className="mb">
+      <table className="tbl">
+        <thead>
+          <tr>
+            <th>Solution</th>
+            <th>Échéance</th>
+            <th>Obligation</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((e) => (
+            <tr key={e.id}>
+              <td><EntityLink e={e} /></td>
+              <td>{e.f.regulatoryDeadline}</td>
+              <td className="muted small">{e.f.regulatory || "—"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </Card>
+  );
+}

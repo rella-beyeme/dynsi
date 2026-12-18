@@ -7,7 +7,8 @@ import { q, tx } from "../db.js";
 import { audit } from "../audit.js";
 import { ROLES, BUSINESS_RELATIONS, DECLARANT_RELATIONS, canWriteType, ownPending, requireRole } from "../security.js";
 import { config } from "../config.js";
-import { HIDDEN_TYPES, actorMap, canDrawScope, canPilot, canSeeMap, customReserved, keepDsi, ofMyDirection, readableTypes, stripDsi } from "../scopes.js";
+import { HIDDEN_TYPES, actorMap, canPilot, canSeeMap, customReserved, effectiveScopes, keepDsi, ofMyDirection, readableTypes, stripDsi } from "../scopes.js";
+import { INFRA_VIEWS, KINDS, LEVELS, SHARE_KINDS, accessMap, accessOf, activeUser, atLeast, drawsStudio, seesInfra, seesStudio } from "../diagrams.js";
 import { runConnector } from "../connectors/index.js";
 
 export const dataRouter = express.Router();
@@ -83,6 +84,37 @@ function cleanHandlers(v) {
     .filter((h) => h.task);
 }
 
+// Listes d'objets saisies dans les fiches : seules ces formes sont admises
+const sx = (x, n) => (typeof x === "string" ? x.trim().slice(0, n) : "");
+const isObj = (x) => x && typeof x === "object" && !Array.isArray(x);
+/** Applications portées par une plateforme (WinDev, AS400…) */
+function cleanAppList(v) {
+  if (!Array.isArray(v) || v.length > 300) throw new HttpError(400, "Valeur invalide pour « hostedApps »");
+  return v.filter(isObj).map((a) => ({ name: sx(a.name, 120), ...(a.critical === true ? { critical: true } : {}), ...(sx(a.users, 200) ? { users: sx(a.users, 200) } : {}) })).filter((a) => a.name);
+}
+/** Coût par société (point 44) */
+function cleanCostSplit(v) {
+  if (!Array.isArray(v) || v.length > 100) throw new HttpError(400, "Valeur invalide pour « costSplit »");
+  return v.filter(isObj).map((r) => {
+    const o = { entity: sx(r.entity, 200) };
+    if (r.amount !== undefined && r.amount !== null && r.amount !== "") {
+      if (typeof r.amount !== "number" || !Number.isFinite(r.amount) || r.amount < 0) throw new HttpError(400, "Montant invalide dans « Coût par société »");
+      o.amount = r.amount;
+    }
+    return o;
+  }).filter((r) => r.entity);
+}
+/** Hébergement par société (point 47) */
+function cleanHostSplit(v) {
+  if (!Array.isArray(v) || v.length > 50) throw new HttpError(400, "Valeur invalide pour « hostingBySociety »");
+  return v.filter(isObj).map((r) => ({
+    ...(sx(r.server, 200) ? { server: sx(r.server, 200) } : {}),
+    ...(sx(r.serverName, 120) ? { serverName: sx(r.serverName, 120) } : {}),
+    entities: Array.isArray(r.entities) ? r.entities.filter((x) => typeof x === "string" && x.length <= 200).slice(0, 100) : [],
+  })).filter((r) => r.server || r.serverName || r.entities.length);
+}
+const OBJECT_LISTS = { alternatives: (v) => cleanAlternatives(v), handlers: (v) => cleanHandlers(v), hostedApps: cleanAppList, costSplit: cleanCostSplit, hostingBySociety: cleanHostSplit };
+
 export function cleanFields(f) {
   if (f == null) return {};
   if (typeof f !== "object" || Array.isArray(f)) throw new HttpError(400, "Champs invalides");
@@ -90,8 +122,7 @@ export function cleanFields(f) {
   for (const [k, v] of Object.entries(f)) {
     if (!KEY_RE.test(k)) throw new HttpError(400, `Champ « ${k} » invalide`);
     if (v === undefined || v === null || v === "") continue;
-    if (k === "alternatives") out[k] = cleanAlternatives(v);
-    else if (k === "handlers") out[k] = cleanHandlers(v);
+    if (OBJECT_LISTS[k]) out[k] = OBJECT_LISTS[k](v);
     else if (typeof v === "string") out[k] = v.slice(0, 4000);
     else if (typeof v === "number" && Number.isFinite(v)) out[k] = v;
     else if (typeof v === "boolean") out[k] = v;
@@ -118,7 +149,8 @@ dataRouter.get("/bootstrap", wrap(async (req, res) => {
     q("SELECT * FROM discovery_source ORDER BY id"),
     q("SELECT * FROM discovery_item ORDER BY last_seen DESC LIMIT 2000"),
     q("SELECT * FROM vendor_answer"),
-    q("SELECT * FROM diagram WHERE deleted_at IS NULL AND (published OR owner = $1) ORDER BY published DESC, updated_at DESC", [user(req).username]),
+    // Schémas : seulement ceux de la personne ou partagés avec elle (lot 3)
+    accessMap(user(req)).then(async (acc) => ({ acc, rows: acc.size ? (await q("SELECT d.*, u.display_name AS owner_name FROM diagram d LEFT JOIN app_user u ON u.username = d.owner WHERE d.id = ANY($1) ORDER BY d.updated_at DESC", [[...acc.keys()]])).rows : [] })),
     q("SELECT diagram_id, n, at, author, comment, status, elements, linked_ids, source_revision FROM diagram_revision ORDER BY diagram_id, n"),
     q("SELECT * FROM saved_view ORDER BY created_at DESC"),
     q(`SELECT * FROM audit_log WHERE action NOT IN ('login','logout','login_failed','login_refused') ORDER BY at DESC LIMIT 500`),
@@ -126,6 +158,12 @@ dataRouter.get("/bootstrap", wrap(async (req, res) => {
     q("SELECT key, value FROM app_setting"),
   ]);
   const u = user(req);
+  // Versions et partages des seuls schémas accessibles ; journal sans les schémas des autres
+  const dgAccess = dgs.acc;
+  revs.rows = revs.rows.filter((r) => dgAccess.has(r.diagram_id));
+  const owned = dgs.rows.filter((d) => dgAccess.get(d.id) === "owner").map((d) => d.id);
+  const shareRows = owned.length ? (await q("SELECT diagram_id, kind, principal, level FROM diagram_share WHERE diagram_id = ANY($1)", [owned])).rows : [];
+  if (ROLES[u.role] < ROLES.admin) aud.rows = aud.rows.filter((a) => a.target_type !== "schéma" || dgAccess.has(a.target_id));
   // Processus et flux ne sont plus gérés (8 décembre) : gardés en base, plus envoyés
   {
     const hid = new Set(ents.rows.filter((r) => HIDDEN_TYPES.includes(r.type)).map((r) => r.id));
@@ -187,7 +225,13 @@ dataRouter.get("/bootstrap", wrap(async (req, res) => {
     discoverySources: srcs.rows.map((s) => ({ id: s.id, name: s.name, kind: s.kind, feeds: s.feeds, mode: s.mode, enabled: s.enabled, lastRun: s.last_run, note: s.last_error ? `Dernière erreur : ${s.last_error}` : s.note || undefined })),
     discovery: disc.rows.map((d) => ({ ...d.data, id: d.id, sourceId: d.source_id, kind: d.kind, label: d.label, status: d.status, matchedEntityId: d.matched_entity_id || undefined, firstSeen: d.first_seen, lastSeen: d.last_seen })),
     vendorAnswers,
-    diagrams: dgs.rows.map((d) => ({ id: d.id, name: d.name, description: d.description || undefined, elements: d.elements, files: d.files, updatedAt: d.updated_at, updatedBy: d.updated_by, generation: d.generation, owner: d.owner || undefined, published: d.published, revisions: revByDiagram[d.id] || [] })),
+    diagrams: dgs.rows.map((d) => ({
+      id: d.id, name: d.name, description: d.description || undefined, elements: d.elements, files: d.files, updatedAt: d.updated_at, updatedBy: d.updated_by, generation: d.generation,
+      owner: d.owner || undefined, ownerName: d.owner_name || d.owner || undefined, kind: d.kind, infraView: d.infra_view || undefined, access: dgAccess.get(d.id),
+      site: d.site || undefined, graph: d.graph || undefined,
+      shares: dgAccess.get(d.id) === "owner" ? shareRows.filter((x) => x.diagram_id === d.id).map((x) => ({ kind: x.kind, principal: x.principal, level: x.level })) : undefined,
+      revisions: revByDiagram[d.id] || [],
+    })),
     ai: !!(config.ai.url && config.ai.model),
     views: views.rows.map((v) => ({ ...v.params, id: v.id, name: v.name, createdBy: v.created_by, createdAt: v.created_at })),
     audit: aud.rows.map((a) => ({ id: String(a.id), at: a.at, by: a.username || "Système", action: ACTION_FR[a.action] || a.action, target: a.target_label || a.target_id || "", targetType: a.target_type || undefined, targetId: a.target_id || undefined, detail: a.detail?.text || undefined })),
@@ -228,15 +272,25 @@ dataRouter.put("/entities/:id", wrap(async (req, res) => {
       if (before?.fields?.status === "En projet") throw new HttpError(403, "Cette fiche est un projet suivi par la DSI");
       const actors = actorMap((await c.query("SELECT id, type, fields FROM entity WHERE type='actor'")).rows);
       // Coût estimé et engagement : seulement si la solution concerne sa direction (avant ou après la modification)
-      const mine = b.type === "application" && (ofMyDirection(actors, u, fields) || ofMyDirection(actors, u, before?.fields));
+      // Il ne modifie ces champs que s'il les voyait déjà : en ajoutant sa direction à une fiche
+      // (point 109), il ne les a pas reçus, ils sont gardés tels quels
+      const mineBefore = b.type === "application" && (!before || ofMyDirection(actors, u, before.fields));
+      const mine = b.type === "application" && (mineBefore || ofMyDirection(actors, u, fields));
       const reserved = customReserved((await c.query("SELECT * FROM custom_field")).rows, b.type);
-      fields = keepDsi(fields, before?.fields || {}, mine, reserved);
+      fields = keepDsi(fields, before?.fields || {}, mineBefore, reserved);
       req._mine = mine;
       req._reserved = reserved;
     }
     if (before && before.type !== b.type) throw new HttpError(409, "Le type d'un objet ne peut pas changer");
     if (before && !canWriteType(u, before.type)) throw new HttpError(403, "Droits insuffisants");
     if (b.type === "application") {
+      // Point 85 : le nom d'une solution déclarée ne change plus, sauf par un administrateur ;
+      // l'ancien nom reste trouvable parmi les autres noms (point 86)
+      if (before && before.name !== name) {
+        if (ROLES[u.role] < ROLES.admin) throw new HttpError(403, "Le nom d'une solution ne se change plus après sa déclaration : demandez à un administrateur");
+        const others = String(fields.otherNames || "").split(",").map((x) => x.trim()).filter(Boolean);
+        if (!others.some((x) => x.toLowerCase() === before.name.toLowerCase())) fields.otherNames = [...others, before.name].join(", ").slice(0, 4000);
+      }
       if (before) {
         for (const k of SERVER_FIELDS) if (before.fields?.[k] !== undefined) fields[k] = before.fields[k];
         // Un déclarant modifie une fiche existante : la modification s'applique, la DSI la relit
@@ -566,41 +620,103 @@ dataRouter.post("/discovery/sources/:id/run", requireRole("editor"), wrap(async 
 }));
 
 // ---------------------------------------------------------------------
-// Studio : schémas et révisions immuables
+// Point 110 : un référent demande l'accès pour un collègue de sa direction.
+// La demande attend la validation d'un administrateur (Paramètres → Accès préparés).
 // ---------------------------------------------------------------------
-const canDraw = (req) => ROLES[user(req).role] >= ROLES.business || (user(req).role === "declarant" && canDrawScope(user(req).scopes));
+const EMAIL_RE = /^[^\s@<>]+@[^\s@<>]+\.[a-z]{2,}$/i;
+dataRouter.post("/colleague-access", wrap(async (req, res) => {
+  const u = user(req);
+  if (u.role === "guest") throw new HttpError(403, "Droits insuffisants");
+  const email = String(req.body?.email || "").trim().toLowerCase();
+  const name = str(req.body?.name, 120);
+  if (!EMAIL_RE.test(email)) throw new HttpError(400, "Adresse e-mail invalide");
+  const recent = Number((await q("SELECT count(*) FROM user_invite WHERE requested_by=$1 AND created_at > now() - interval '1 day'", [u.username])).rows[0].count);
+  if (recent >= 20) throw new HttpError(429, "Trop de demandes aujourd'hui : contactez la DSI");
+  if ((await q("SELECT 1 FROM app_user WHERE active AND role <> 'guest' AND (lower(email)=$1 OR lower(username)=$1)", [email])).rows.length) throw new HttpError(409, "Cette personne a déjà un accès");
+  if ((await q("SELECT 1 FROM user_invite WHERE used_at IS NULL AND lower(email)=$1", [email])).rows.length) throw new HttpError(409, "Un accès est déjà préparé ou demandé pour cette adresse");
+  // Le collègue reçoit le rôle déclarant, rattaché à la même direction que la personne qui demande
+  const scopes = u.role === "declarant" ? u.scopes || {} : { solutions: "write" };
+  const r = (await q(
+    "INSERT INTO user_invite (email, display_name, role, scopes, note, created_by, org_unit, pending, requested_by) VALUES ($1,$2,'declarant',$3,$4,$5,$6,true,$5) RETURNING id",
+    [email, name, scopes, `Demandé par ${u.display_name || u.username}`, u.username, u.org_unit || null]
+  )).rows[0];
+  await audit(req, "accès préparé", "user_invite", r.id, { text: `Demande d'accès pour un collègue, à valider par un administrateur` }, email);
+  res.status(201).json({ ok: true });
+}));
+
+// ---------------------------------------------------------------------
+// Schémas : privés, partagés par leur propriétaire, révisions immuables
+// (lot 3, points 59 à 69 ; schémas d'infrastructure : point 68)
+// ---------------------------------------------------------------------
 const linked = (els) => [...new Set((els || []).filter((e) => !e.isDeleted).map((e) => e.customData?.refId).filter(Boolean))];
+/** Plan d'infrastructure (format Atlas) : contrôle de forme ; le détail est vérifié dans le navigateur */
+function cleanGraph(g) {
+  if (g === undefined || g === null) return null;
+  if (typeof g !== "object" || Array.isArray(g) || !Array.isArray(g.nodes) || !Array.isArray(g.links) || !Array.isArray(g.nets)) throw new HttpError(400, "Plan d'infrastructure invalide");
+  if (g.nodes.length > 6000 || g.links.length > 20000 || g.nets.length > 6000) throw new HttpError(413, "Plan trop volumineux");
+  const json = JSON.stringify(g);
+  if (json.length > 8_000_000) throw new HttpError(413, "Plan trop volumineux");
+  return json;
+}
+const KIND_FR = { applicatif: "Schéma applicatif", infrastructure: "Schéma d'infrastructure" };
+const LEVEL_FR = { read: "consulter", write: "modifier" };
+
+/** Le schéma et le droit de la personne dessus ; 404 si elle n'y a pas accès (son existence n'est pas révélée) */
+async function diagramFor(req, min, c = null) {
+  const level = await accessOf(user(req), req.params.id);
+  if (!level) throw new HttpError(404, "Schéma introuvable ou non partagé avec vous");
+  if (!atLeast(level, min)) throw new HttpError(403, min === "owner" ? "Seul le propriétaire du schéma peut faire cela" : "Ce schéma est partagé avec vous en lecture seule");
+  const d = (await (c || { query: q }).query(`SELECT * FROM diagram WHERE id=$1 AND deleted_at IS NULL${c ? " FOR UPDATE" : ""}`, [req.params.id])).rows[0];
+  if (!d) throw new HttpError(404, "Schéma introuvable");
+  return { d, level };
+}
+const conflict = (d) => {
+  const e = new HttpError(409, `${d.updated_by || "Une autre personne"} a enregistré ce schéma pendant que vous le modifiiez`);
+  e.data = { code: "DIAGRAM_CONFLICT", generation: d.generation, updatedBy: d.updated_by, updatedAt: d.updated_at };
+  return e;
+};
 
 dataRouter.put("/diagrams/:id", wrap(async (req, res) => {
-  if (!canDraw(req)) throw new HttpError(403, "Droits insuffisants");
+  const u = user(req);
+  if (!drawsStudio(u)) throw new HttpError(403, "Droits insuffisants");
   const id = req.params.id;
   if (!ID_RE.test(id)) throw new HttpError(400, "Identifiant invalide");
-  const { name, description, elements, files } = req.body || {};
-  if (!Array.isArray(elements)) throw new HttpError(400, "Éléments invalides");
-  const existing = (await q("SELECT id, deleted_at, owner, published FROM diagram WHERE id=$1", [id])).rows[0];
+  const { name, description, files, generation, kind, infraView, site } = req.body || {};
+  const elements = Array.isArray(req.body?.elements) ? req.body.elements : req.body?.graph ? [] : null;
+  if (!elements) throw new HttpError(400, "Éléments invalides");
+  const graph = cleanGraph(req.body?.graph);
+  const existing = (await q("SELECT id, deleted_at FROM diagram WHERE id=$1", [id])).rows[0];
   if (existing?.deleted_at) throw new HttpError(409, "Schéma supprimé");
-  if (existing && !existing.published && existing.owner && existing.owner !== user(req).username) throw new HttpError(403, "Ce brouillon appartient à une autre personne");
   if (existing) {
-    await q("UPDATE diagram SET name=$2, description=$3, elements=$4, files=$5, updated_by=$6, updated_at=now() WHERE id=$1", [id, str(name, 200) || "Sans titre", str(description, 1000), JSON.stringify(elements), files || {}, who(req)]);
-  } else {
-    // Un nouveau schéma est un brouillon personnel tant qu'il n'est pas publié
-    await q("INSERT INTO diagram (id, name, description, elements, files, created_by, updated_by, owner, published) VALUES ($1,$2,$3,$4,$5,$6,$6,$7,false)", [id, str(name, 200) || "Sans titre", str(description, 1000), JSON.stringify(elements), files || {}, who(req), user(req).username]);
-    await audit(req, "création", "schéma", id, { text: "Brouillon personnel" }, name);
+    const out = await tx(async (c) => {
+      const { d } = await diagramFor(req, "write", c);
+      // Point 69 : on n'écrase pas le travail d'une autre personne
+      if (generation !== undefined && Number(generation) !== d.generation) throw conflict(d);
+      return (await c.query("UPDATE diagram SET name=$2, description=$3, elements=$4, files=$5, updated_by=$6, updated_at=now(), generation=generation+1, graph=COALESCE($7::jsonb, graph) WHERE id=$1 RETURNING generation, updated_at", [id, str(name, 200) || "Sans titre", str(description, 1000), JSON.stringify(elements), files || {}, who(req), graph])).rows[0];
+    });
+    return res.json({ ok: true, generation: out.generation, updatedAt: out.updated_at });
   }
-  res.json({ ok: true });
+  const k = KINDS.includes(kind) ? kind : "applicatif";
+  if (k === "infrastructure" && !seesInfra(u)) throw new HttpError(403, "Les schémas d'infrastructure sont réservés aux personnes qui ont accès à la page Infrastructure");
+  const view = k === "infrastructure" ? (INFRA_VIEWS.includes(infraView) ? infraView : "logique") : null;
+  const siteId = k === "infrastructure" ? str(site, 200) : null;
+  if (siteId && !(await q("SELECT 1 FROM entity WHERE id=$1 AND type='site'", [siteId])).rows.length) throw new HttpError(400, "Site inconnu");
+  // Point 59 : un nouveau schéma est privé, à son auteur
+  await q("INSERT INTO diagram (id, name, description, elements, files, created_by, updated_by, owner, published, kind, infra_view, site, graph) VALUES ($1,$2,$3,$4,$5,$6,$6,$7,false,$8,$9,$10,$11)", [id, str(name, 200) || "Sans titre", str(description, 1000), JSON.stringify(elements), files || {}, who(req), u.username, k, view, siteId, graph]);
+  await audit(req, "création", "schéma", id, { text: `${KIND_FR[k]}${view ? ` (${view})` : ""}, privé` }, name);
+  res.json({ ok: true, generation: 0 });
 }));
 
 dataRouter.post("/diagrams/:id/revisions", wrap(async (req, res) => {
-  if (!canDraw(req)) throw new HttpError(403, "Droits insuffisants");
-  const { comment, status = "Brouillon", elements } = req.body || {};
+  if (!drawsStudio(user(req))) throw new HttpError(403, "Droits insuffisants");
+  const { comment, status = "Brouillon", elements, generation } = req.body || {};
   if (!["Brouillon", "Validée"].includes(status)) throw new HttpError(400, "Statut invalide");
   if (status === "Validée" && (ROLES[user(req).role] < ROLES.editor || !str(comment))) throw new HttpError(400, "Une validation exige un commentaire et le rôle Contributeur");
   const rev = await tx(async (c) => {
-    const d = (await c.query("SELECT * FROM diagram WHERE id=$1 AND deleted_at IS NULL FOR UPDATE", [req.params.id])).rows[0];
-    if (!d) throw new HttpError(404, "Schéma introuvable");
-    if (!d.published && d.owner && d.owner !== user(req).username) throw new HttpError(403, "Ce brouillon appartient à une autre personne");
+    const { d } = await diagramFor(req, "write", c);
+    if (Array.isArray(elements) && generation !== undefined && Number(generation) !== d.generation) throw conflict(d);
     const els = Array.isArray(elements) ? elements : d.elements;
-    if (Array.isArray(elements)) await c.query("UPDATE diagram SET elements=$2, updated_at=now(), updated_by=$3 WHERE id=$1", [d.id, JSON.stringify(els), who(req)]);
+    if (Array.isArray(elements)) await c.query("UPDATE diagram SET elements=$2, updated_at=now(), updated_by=$3, generation=generation+1 WHERE id=$1", [d.id, JSON.stringify(els), who(req)]);
     const json = JSON.stringify(els);
     const sha = crypto.createHash("sha256").update(json).digest("hex");
     const prev = (await c.query("SELECT max(n) m FROM diagram_revision WHERE diagram_id=$1", [d.id])).rows[0].m;
@@ -618,28 +734,113 @@ dataRouter.post("/diagrams/:id/revisions", wrap(async (req, res) => {
 dataRouter.patch("/diagrams/:id/revisions/:n", requireRole("editor"), wrap(async (req, res) => {
   const { status } = req.body || {};
   if (!["Validée", "Archivée", "Obsolète"].includes(status)) throw new HttpError(400, "Statut invalide");
+  await diagramFor(req, "write");
   const r = (await q("UPDATE diagram_revision SET status=$3 WHERE diagram_id=$1 AND n=$2 RETURNING n", [req.params.id, Number(req.params.n), status])).rows[0];
   if (!r) throw new HttpError(404, "Version introuvable");
   await audit(req, status === "Validée" ? "validation" : "modification", "schéma", req.params.id, { text: `v${r.n} → ${status}` }, `v${r.n}`);
   res.json({ ok: true });
 }));
 
-/** Publication d'un brouillon : il devient visible de tous. */
-dataRouter.post("/diagrams/:id/publish", wrap(async (req, res) => {
-  if (!canDraw(req)) throw new HttpError(403, "Droits insuffisants");
-  const d = (await q("SELECT id, name, owner, published FROM diagram WHERE id=$1 AND deleted_at IS NULL", [req.params.id])).rows[0];
-  if (!d) throw new HttpError(404, "Schéma introuvable");
-  if (d.owner && d.owner !== user(req).username && ROLES[user(req).role] < ROLES.editor) throw new HttpError(403, "Seul son auteur peut publier ce brouillon");
-  await q("UPDATE diagram SET published=true, published_at=now(), updated_at=now() WHERE id=$1", [d.id]);
-  await audit(req, "modification", "schéma", d.id, { text: "Schéma publié : visible de tous" }, d.name);
+/** Ancienne publication « visible de tous » : remplacée par le partage (point 64) */
+dataRouter.post("/diagrams/:id/publish", (req, res) => res.status(410).json({ error: "La publication est remplacée par le partage : ouvrez « Partager » sur le schéma" }));
+
+/** Personnes à qui partager : actives, avec un rôle ; on indique qui a accès à la page Infrastructure */
+dataRouter.get("/diagram-people", wrap(async (req, res) => {
+  if (!drawsStudio(user(req))) throw new HttpError(403, "Droits insuffisants");
+  const rows = (await q("SELECT username, display_name, role, scopes, scopes_groups, org_unit FROM app_user WHERE active AND role <> 'guest' ORDER BY display_name NULLS LAST, username")).rows;
+  res.json(rows.map((r) => {
+    const v = { ...r, scopes: r.role === "declarant" ? effectiveScopes(r) : undefined };
+    return { username: r.username, name: r.display_name || r.username, unit: r.org_unit || undefined, infra: seesInfra(v), studio: seesStudio(v) };
+  }));
+}));
+
+/** Partages d'un schéma : remplacés en bloc par son propriétaire (points 60, 61, 63, 68) */
+dataRouter.put("/diagrams/:id/shares", wrap(async (req, res) => {
+  const { d } = await diagramFor(req, "owner");
+  const list = Array.isArray(req.body?.shares) ? req.body.shares : null;
+  if (!list || list.length > 200) throw new HttpError(400, "Partages invalides");
+  const clean = new Map();
+  for (const s of list) {
+    if (!s || !SHARE_KINDS.includes(s.kind) || !LEVELS.includes(s.level)) throw new HttpError(400, "Partage invalide");
+    const principal = s.kind === "everyone" ? "" : str(s.principal, 200);
+    if (s.kind !== "everyone" && !principal) throw new HttpError(400, "Partage invalide : destinataire manquant");
+    if (s.kind === "user") {
+      if (principal === d.owner) continue;
+      const t = await activeUser(principal);
+      if (!t || !t.active || t.role === "guest") throw new HttpError(400, `Personne inconnue ou désactivée : ${principal}`);
+      const v = { ...t, scopes: t.role === "declarant" ? effectiveScopes(t) : undefined };
+      if (d.kind === "infrastructure" && !seesInfra(v)) throw new HttpError(400, `${t.display_name || t.username} n'a pas accès à la page Infrastructure : un schéma d'infrastructure ne peut pas lui être partagé`);
+    }
+    if (s.kind === "unit" && !(await q("SELECT 1 FROM entity WHERE id=$1 AND type='actor'", [principal])).rows.length) throw new HttpError(400, "Direction, département ou équipe inconnu");
+    clean.set(`${s.kind}:${principal}`, { kind: s.kind, principal, level: s.level });
+  }
+  const label = async (s) => s.kind === "everyone" ? "tout le monde" : s.kind === "user" ? ((await activeUser(s.principal))?.display_name || s.principal) : ((await q("SELECT name FROM entity WHERE id=$1", [s.principal])).rows[0]?.name || s.principal);
+  await tx(async (c) => {
+    const before = (await c.query("SELECT kind, principal, level FROM diagram_share WHERE diagram_id=$1", [d.id])).rows;
+    const old = new Map(before.map((s) => [`${s.kind}:${s.principal}`, s]));
+    for (const [k, s] of old) if (!clean.has(k)) {
+      await c.query("DELETE FROM diagram_share WHERE diagram_id=$1 AND kind=$2 AND principal=$3", [d.id, s.kind, s.principal]);
+      await audit(req, "modification", "schéma", d.id, { text: `Partage retiré : ${await label(s)}` }, d.name, c);
+    }
+    for (const [k, s] of clean) {
+      const o = old.get(k);
+      if (o && o.level === s.level) continue;
+      await c.query("INSERT INTO diagram_share (diagram_id, kind, principal, level, created_by) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (diagram_id, kind, principal) DO UPDATE SET level=EXCLUDED.level", [d.id, s.kind, s.principal, s.level, user(req).username]);
+      await audit(req, "modification", "schéma", d.id, { text: `${o ? "Partage modifié" : "Partagé"} : ${await label(s)}, pour ${LEVEL_FR[s.level]}` }, d.name, c);
+    }
+  });
   res.json({ ok: true });
 }));
 
+/**
+ * Transfert de propriété (point 62) : par le propriétaire, ou par un administrateur
+ * quand le compte du propriétaire est désactivé ou inconnu.
+ */
+dataRouter.post("/diagrams/:id/transfer", wrap(async (req, res) => {
+  const u = user(req);
+  const to = str(req.body?.to, 200);
+  const d = (await q("SELECT d.*, u.active AS owner_active FROM diagram d LEFT JOIN app_user u ON u.username = d.owner WHERE d.id=$1 AND d.deleted_at IS NULL", [req.params.id])).rows[0];
+  if (!d) throw new HttpError(404, "Schéma introuvable");
+  const orphan = !d.owner || !d.owner_active;
+  const byOwner = d.owner === u.username;
+  if (!byOwner && !(orphan && ROLES[u.role] >= ROLES.admin)) throw new HttpError(byOwner ? 403 : 404, "Seul le propriétaire du schéma peut le transférer");
+  const t = to && (await activeUser(to));
+  if (!t || !t.active || t.role === "guest") throw new HttpError(400, "Choisissez une personne active");
+  const v = { ...t, scopes: t.role === "declarant" ? effectiveScopes(t) : undefined };
+  if (!drawsStudio(v)) throw new HttpError(400, `${t.display_name || t.username} ne peut pas dessiner de schéma`);
+  if (d.kind === "infrastructure" && !seesInfra(v)) throw new HttpError(400, `${t.display_name || t.username} n'a pas accès à la page Infrastructure`);
+  if (t.username === d.owner) return res.json({ ok: true });
+  await tx(async (c) => {
+    await c.query("UPDATE diagram SET owner=$2, updated_at=now() WHERE id=$1", [d.id, t.username]);
+    // Le nouveau propriétaire n'a plus besoin d'un partage à son nom
+    await c.query("DELETE FROM diagram_share WHERE diagram_id=$1 AND kind='user' AND principal=$2", [d.id, t.username]);
+    await audit(req, "modification", "schéma", d.id, { text: `Propriété transférée${d.owner ? ` de ${d.owner}` : ""} à ${t.display_name || t.username}${byOwner ? "" : " par un administrateur (compte du propriétaire désactivé)"}` }, d.name, c);
+  });
+  res.json({ ok: true });
+}));
+
+/** Administrateurs : schémas dont le propriétaire n'est plus actif. Le nom seulement, jamais le contenu. */
+dataRouter.get("/diagrams-orphans", requireRole("admin"), wrap(async (req, res) => {
+  const r = await q(`SELECT d.id, d.name, d.kind, d.owner, d.updated_at, u.display_name AS owner_name
+                       FROM diagram d LEFT JOIN app_user u ON u.username = d.owner
+                      WHERE d.deleted_at IS NULL AND (d.owner IS NULL OR u.active IS DISTINCT FROM true)
+                      ORDER BY d.updated_at DESC`);
+  res.json(r.rows.map((x) => ({ id: x.id, name: x.name, kind: x.kind, owner: x.owner || undefined, ownerName: x.owner_name || x.owner || undefined, updatedAt: x.updated_at })));
+}));
+
+/** Lien direct sans accès (point 61) : on dit seulement à qui demander */
+dataRouter.get("/diagrams/:id/owner", wrap(async (req, res) => {
+  if (!seesStudio(user(req))) throw new HttpError(403, "Droits insuffisants");
+  const r = (await q("SELECT u.display_name, d.owner FROM diagram d LEFT JOIN app_user u ON u.username = d.owner WHERE d.id=$1 AND d.deleted_at IS NULL", [req.params.id])).rows[0];
+  if (!r) throw new HttpError(404, "Ce schéma n'existe pas ou a été supprimé");
+  res.json({ ownerName: r.display_name || r.owner || "son auteur" });
+}));
+
+/** Suppression : son propriétaire seulement (point 61) */
 dataRouter.delete("/diagrams/:id", wrap(async (req, res) => {
-  const cur = (await q("SELECT owner, published FROM diagram WHERE id=$1 AND deleted_at IS NULL", [req.params.id])).rows[0];
-  if (!cur) return res.json({ ok: true });
-  const ownDraft = !cur.published && cur.owner === user(req).username;
-  if (!ownDraft && ROLES[user(req).role] < ROLES.editor) throw new HttpError(403, "Droits insuffisants");
+  const level = await accessOf(user(req), req.params.id);
+  if (!level) return res.json({ ok: true });
+  if (level !== "owner") throw new HttpError(403, "Seul le propriétaire du schéma peut le supprimer");
   const d = (await q("UPDATE diagram SET deleted_at=now(), updated_by=$2 WHERE id=$1 AND deleted_at IS NULL RETURNING name", [req.params.id, who(req)])).rows[0];
   if (d) await audit(req, "suppression", "schéma", req.params.id, { text: "Suppression logique : les versions restent conservées" }, d.name);
   res.json({ ok: true });
@@ -689,7 +890,7 @@ dataRouter.put("/custom-fields/:type", requireRole("admin"), wrap(async (req, re
 // ---------------------------------------------------------------------
 // Réglages (administrateurs) : catalogue des types de matériel
 // ---------------------------------------------------------------------
-const SETTINGS = ["deviceCatalog", "collect"];
+const SETTINGS = ["deviceCatalog", "collect", "modules"];
 const clip = (v, n) => (typeof v === "string" ? v.slice(0, n) : undefined);
 const QSETS = ["poste", "mobile", "serveur", "stockage", "reseau", "terrain", "bureau", "aucune"];
 function cleanCatalog(v) {
@@ -723,10 +924,16 @@ dataRouter.put("/settings/:key", requireRole("admin"), wrap(async (req, res) => 
     // Échéance de la collecte, affichée aux déclarants
     const d = String(req.body?.value?.deadline || "");
     const r = String(req.body?.value?.reviewSince || "");
-    for (const x of [d, r]) if (x && !/^\d{4}-\d{2}-\d{2}$/.test(x)) throw new HttpError(400, "Date invalide");
-    value = { deadline: d || null, reviewSince: r || null };
-    text = `Échéance de collecte : ${d || "aucune"} · revue des outils depuis : ${r || "aucune"}`;
+    const t = String(req.body?.value?.target || "");
+    for (const x of [d, r, t]) if (x && !/^\d{4}-\d{2}-\d{2}$/.test(x)) throw new HttpError(400, "Date invalide");
+    value = { deadline: d || null, reviewSince: r || null, target: t || null };
+    text = `Objectif : ${t || "aucun"} · échéance de collecte : ${d || "aucune"} · revue des outils depuis : ${r || "aucune"}`;
     label = "Collecte";
+  } else if (key === "modules") {
+    // Pages masquées (point 54) : Parc & PRA et Arrivées, données gardées en base
+    value = { fleet: req.body?.value?.fleet === true };
+    text = `Parc & PRA et Arrivées : ${value.fleet ? "affichées" : "masquées"}`;
+    label = "Pages affichées";
   } else {
     value = cleanCatalog(req.body?.value);
     text = `Catalogue du matériel : ${value.types.length} type(s), ${value.families.length} famille(s)`;
@@ -746,7 +953,7 @@ dataRouter.post("/events", wrap(async (req, res) => {
 }));
 
 dataRouter.use((err, req, res, next) => {
-  if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });
+  if (err instanceof HttpError) return res.status(err.status).json({ error: err.message, ...(err.data || {}) });
   if (err?.code === "23505") return res.status(409).json({ error: "Doublon : cet élément existe déjà" });
   if (err?.code === "23503") return res.status(409).json({ error: "Référence invalide (objet lié introuvable)" });
   if (err?.code === "23514") return res.status(400).json({ error: "Valeur refusée par la base (contrôle d'intégrité)" });

@@ -14,6 +14,8 @@ export const config = {
   production,
   port: Number(env.PORT || 3001),
   publicUrl,
+  // Instance de recette : bandeau affiché sur toutes les pages (ex. « Recette — copie du 15/12 »)
+  instanceLabel: (env.INSTANCE_LABEL || "").trim().slice(0, 80),
   secureCookie: publicUrl.startsWith("https://"),
   // Relais devant l'API : nginx du conteneur front (1) + reverse proxy HTTPS du serveur (2)
   trustProxy: Number(env.TRUST_PROXY || 2),

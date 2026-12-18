@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { EXPECT_TEXT } from "../model/guidance";
 import { useStore } from "../model/store";
 import { ROLE_LABEL, api } from "../api";
 import { mergeScopes, presetOf, scopesText, type Scopes } from "../model/scopes";
@@ -12,7 +13,7 @@ import { OrgSelect } from "./admin/AccessEditor";
 // connectée, son compte est mis à jour tout de suite.
 // =====================================================================
 
-type Invite = { id: number; email: string; display_name?: string; role: string; scopes: Scopes; note?: string; org_unit?: string; created_by?: string; created_at: string; used_at?: string; used_by_name?: string };
+type Invite = { id: number; email: string; display_name?: string; role: string; scopes: Scopes; note?: string; org_unit?: string; created_by?: string; created_at: string; used_at?: string; used_by_name?: string; pending?: boolean; requested_by?: string };
 type Form = { id?: number; emails: string; display_name: string; role: string; scopes: Scopes; note: string; org_unit: string };
 
 const parseEmails = (s: string) => [...new Set(s.split(/[\s,;]+/).map((x) => x.trim().toLowerCase().replace(/^<|>$/g, "")).filter(Boolean))];
@@ -44,7 +45,8 @@ export default function PreparedAccess({
     if (openSignal) setForm({ emails: "", display_name: "", role: "declarant", scopes: { solutions: "write" }, note: "", org_unit: "" });
   }, [openSignal]);
 
-  const pending = rows.filter((r) => !r.used_at);
+  // Les demandes des référents pour leurs collègues (point 110) en premier
+  const pending = rows.filter((r) => !r.used_at).sort((a, b) => Number(!!b.pending) - Number(!!a.pending));
   const used = rows.filter((r) => r.used_at);
   const list = form ? parseEmails(form.emails) : [];
   const bad = list.filter((e) => !valid(e));
@@ -80,7 +82,7 @@ export default function PreparedAccess({
     }
   };
   /** Prévenir les personnes (point 24) : texte prêt à envoyer, par la messagerie ou à copier */
-  const body = `Bonjour,\n\nVotre accès à DynMapSI, la cartographie du SI de Dyneff, est prêt.\n\nOuvrez ${location.origin} et cliquez sur « Se connecter avec Microsoft », avec votre compte Dyneff habituel.\n\nPour chaque outil que votre équipe utilise, nous attendons surtout trois choses : qui l'utilise, combien il coûte, et s'il existe une solution de rechange. Remplissez ce que vous savez : « Je ne sais pas » est une réponse acceptée.\n\nBonne journée,\nLa DSI`;
+  const body = `Bonjour,\n\nVotre accès à DynMapSI, la cartographie du SI de Dyneff, est prêt.\n\nOuvrez ${location.origin} et cliquez sur « Se connecter avec Microsoft », avec votre compte Dyneff habituel.\n\n${EXPECT_TEXT}\n\nBonne journée,\nLa DSI`;
   const copy = () => navigator.clipboard?.writeText(body).then(() => notify("Message d'invitation copié"), () => notify("Copie impossible", "warn"));
   const mail = (targets: Invite[]) => {
     location.href = `mailto:?bcc=${encodeURIComponent(targets.map((t) => t.email).join(";"))}&subject=${encodeURIComponent("Votre accès à DynMapSI")}&body=${encodeURIComponent(body)}`;
@@ -175,7 +177,7 @@ export default function PreparedAccess({
                 {pending.map((i) => (
                   <tr key={i.id}>
                     <td>
-                      <b>{i.display_name || i.email}</b>
+                      {i.pending && <Badge color="#d97706">À valider</Badge>} <b>{i.display_name || i.email}</b>
                       {i.display_name && <div className="muted small">{i.email}</div>}
                       {i.note && <div className="muted small">{i.note}</div>}
                     </td>
@@ -187,6 +189,11 @@ export default function PreparedAccess({
                       {fmtDate(i.created_at)} par {i.created_by}
                     </td>
                     <td className="num" style={{ whiteSpace: "nowrap" }}>
+                      {i.pending && (
+                        <button className="btn btn-sm btn-primary" title="Valider la demande : la personne pourra se connecter" onClick={() => api.post(`/api/admin/invites/${i.id}/approve`).then(() => (notify("Demande validée : la personne peut se connecter"), load()), (e: any) => notify(e.message, "err"))}>
+                          Valider
+                        </button>
+                      )}
                       <button className="icon-btn sm" title="Modifier" onClick={() => setForm({ id: i.id, emails: i.email, display_name: i.display_name || "", role: i.role, scopes: i.scopes?.solutions ? i.scopes : { solutions: "write", ...(i.scopes || {}) }, note: i.note || "", org_unit: i.org_unit || "" })}>
                         <Icon name="Pencil" size={13} />
                       </button>

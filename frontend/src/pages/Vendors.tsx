@@ -202,7 +202,7 @@ function EditorDependency() {
   return (
     <Card title={<>Dépendance aux éditeurs {rows.some((r) => r.alert) && <Badge color="#EF3125">{rows.filter((r) => r.alert).length} à surveiller</Badge>}</>} className="mb">
       <p className="muted small">
-        Combien d'outils et quelle part du coût reposent sur un même éditeur. Un éditeur qui porte beaucoup d'outils peut imposer ses prix (cas PC Soft : de 20 000 à 170 000 € par an) : c'est là qu'une solution de rechange compte le plus.
+        Combien d'outils et quelle part du coût reposent sur un même éditeur. Un éditeur qui porte beaucoup d'outils peut imposer ses prix (cas PC Soft : de 20 000 à 170 000 € par an) : c'est là qu'une solution de repli compte le plus.
       </p>
       <table className="tbl compact">
         <thead>
