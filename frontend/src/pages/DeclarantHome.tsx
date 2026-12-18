@@ -10,6 +10,8 @@ import { directions } from "../model/usage";
 import { Badge, Bar, Btn, Card, EntityLink, Icon, Stat, fmtDate, openEntity } from "../ui/kit";
 import { go } from "../ui/nav";
 import { QuestionItem } from "./Referential";
+import { useMsg } from "../model/messages";
+import { MsgText } from "../ui/MsgText";
 
 // =====================================================================
 // Tableau de bord du déclarant : ce que la DSI attend de lui pendant la
@@ -48,6 +50,8 @@ export default function DeclarantHome() {
   const aimTarget = !!target && (left(target) ?? -1) >= 0;
   const deadline = aimTarget ? target : limit || target;
   const daysLeft = left(deadline);
+  const msgDate = useMsg("collectDate");
+  const msgNote = useMsg("adminNote");
   const dayMonth = (d: string) => new Date(d + "T12:00:00").toLocaleDateString("fr-FR", { day: "numeric", month: "long" });
   const setDir = (v: string) => {
     setDirState(v);
@@ -103,7 +107,16 @@ export default function DeclarantHome() {
       </div>
       {bulk && <BulkDeclare onClose={() => setBulk(false)} />}
 
-      {deadline && daysLeft !== undefined && (
+      {msgNote.on && (
+        <div className="callout mb">
+          <Icon name="Megaphone" />
+          <div>
+            <MsgText text={msgNote.text} />
+          </div>
+        </div>
+      )}
+
+      {msgDate.on && deadline && daysLeft !== undefined && (
         <div className={`callout ${daysLeft <= 7 ? "warn" : ""} mb`}>
           <Icon name="CalendarClock" />
           <div>
@@ -126,7 +139,7 @@ export default function DeclarantHome() {
         </div>
       )}
 
-      <CommonTools />
+      {/* « Outils communs : la DSI s'en charge » retiré le 18 décembre : c'est le service métier qui les déclare. */}
 
       {/* « Mes accès » retiré le 17 décembre : seul l'administrateur voit à quoi chacun a accès. */}
       <Card className="mb">
@@ -412,28 +425,6 @@ function QuickCheck({ dir }: { dir: string }) {
         </div>
       )}
     </section>
-  );
-}
-
-/** Point 94 : les outils communs, déjà recensés par la DSI pour tout le monde */
-function CommonTools() {
-  const db = useStore((s) => s.db);
-  const common = useMemo(() => byType(db, "application").filter((a) => a.f.allCompany && a.f.status !== "Décommissionnée").sort((a, b) => a.name.localeCompare(b.name, "fr")), [db]);
-  if (!common.length) return null;
-  return (
-    <div className="callout mb">
-      <Icon name="CircleCheck" />
-      <div>
-        <b>Inutile de déclarer les outils communs : la DSI s'en charge.</b> Déjà recensés pour tous :{" "}
-        {common.slice(0, 15).map((a, i) => (
-          <React.Fragment key={a.id}>
-            {i > 0 && ", "}
-            <EntityLink e={a} />
-          </React.Fragment>
-        ))}
-        {common.length > 15 ? "…" : "."} Commencez par les outils critiques et propres à votre métier.
-      </div>
-    </div>
   );
 }
 

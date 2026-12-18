@@ -3,6 +3,8 @@ import { byType, useStore } from "../model/store";
 import { orgUnits } from "../model/usage";
 import { Badge, Btn, Icon, Modal } from "./kit";
 import { fillListCSV } from "./CollectReport";
+import { useMsg } from "../model/messages";
+import { MsgText } from "./MsgText";
 
 // =====================================================================
 // Déclarer en liste (point 22) : on colle des noms d'outils, une ligne par
@@ -21,6 +23,7 @@ const norm = (s: string) =>
 
 export function BulkDeclare({ onClose }: { onClose: () => void }) {
   const db = useStore((s) => s.db);
+  const mRound = useMsg("bulkRoundTable");
   const me = useStore((s) => s.me);
   const upsert = useStore((s) => s.upsertEntity);
   const notify = useStore((s) => s.notify);
@@ -125,7 +128,7 @@ export function BulkDeclare({ onClose }: { onClose: () => void }) {
         <div className="span3 callout small">
           <Icon name="FileDown" size={15} />
           <div className="grow">
-            Pour un tour de table : téléchargez la liste des outils déjà connus pour {unit ? <b>{db.entities[unit]?.name}</b> : "la structure choisie"}, faites-la compléter (une colonne « On l'utilise ? » et des lignes vides pour ceux qui manquent), puis collez-la ici.
+            {mRound.on && <MsgText text={mRound.text} vars={{ structure: unit ? <b>{db.entities[unit]?.name}</b> : "la structure choisie" }} />}
           </div>
           <Btn small icon="Download" disabled={!unit} onClick={() => notify(`Liste téléchargée : ${fillListCSV(db, unit)} outil(s) déjà connu(s), et des lignes vides`)}>
             Liste à faire remplir

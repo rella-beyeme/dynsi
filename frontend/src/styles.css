@@ -1262,3 +1262,28 @@ ol.expect { margin: 6px 0 0; padding-left: 20px; display: flex; flex-direction: 
 .cb-alert .link-plain { font-weight: 600; text-decoration: underline; color: #912018; }
 .cb-foot { margin: 12px 0 0; font-size: 12.5px; color: #667085; }
 @media (max-width: 900px) { .cb-tiles { grid-template-columns: repeat(2, 1fr); } .cb-name { width: 140px; } .cb-pills { width: auto; } }
+/* Paramètres › Messages aux déclarants (maquette validée le 18 décembre) */
+.set-main .card.msg-group, .card.msg-group { padding: 0; overflow: hidden; }
+.msg-group > header { display: flex; align-items: baseline; gap: 10px; padding: 12px 18px; }
+.msg-group > header b { font-size: 14px; }
+.msg-row { border-top: 1px solid var(--line, #EAECF0); }
+.msg-row.open { background: #FCFCFD; }
+.msg-line { display: flex; align-items: center; gap: 14px; padding: 11px 18px; }
+.msg-switch { flex: none; width: 36px; height: 20px; border-radius: 10px; border: 0; padding: 0; background: #D0D5DD; position: relative; cursor: pointer; transition: background .15s; }
+.msg-switch i { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.2); transition: left .15s; }
+.msg-switch.on { background: #12B76A; }
+.msg-switch.on i { left: 18px; }
+.msg-switch:focus-visible { outline: 2px solid #EF3125; outline-offset: 2px; }
+.msg-lock { flex: none; width: 36px; display: inline-flex; justify-content: center; color: #667085; }
+.msg-txt { flex: 1; min-width: 0; }
+.msg-txt.off { opacity: .55; }
+.msg-title { font-size: 14px; font-weight: 600; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.msg-sub { font-size: 13px; color: #475467; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.msg-tag { font-size: 11.5px; font-weight: 500; color: #667085; background: #F2F4F7; border-radius: 999px; padding: 1px 8px; }
+.msg-tag.blue { color: #175CD3; background: #EFF8FF; }
+.msg-tag.dsi { color: #B54708; background: #FFFAEB; border: 1px solid #FEDF89; font-weight: 600; }
+.msg-edit { font-size: 13px; font-weight: 600; text-decoration: underline; color: #344054; white-space: nowrap; }
+.msg-editor { padding: 0 18px 18px 68px; }
+.msg-editor textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 14px; line-height: 21px; padding: 10px 12px; border-radius: 8px; border: 1px solid #D0D5DD; resize: vertical; }
+.msg-editor textarea:focus { outline: none; border-color: #EF3125; box-shadow: 0 0 0 3px #FEE4E2; }
+.msg-help { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; color: #667085; margin-top: 4px; }

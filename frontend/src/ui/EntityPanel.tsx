@@ -359,9 +359,9 @@ export function EditForm({ e, onDone, onCreated }: { e: Partial<Entity> & { type
   const [desc, setDesc] = useState(e.description || "");
   const [f, setF] = useState<Record<string, any>>(() => (e.type === "profile" && !(e.f?.handlers || []).length ? { ...(e.f || {}), handlers: profileHandlers(e as Entity) } : { ...(e.f || {}) }));
   const [armed, setArmed] = useState(false);
-  // Déclarant (point 48) : « Sécurité » et « Liens » d'une solution sont complétés par la DSI
+  // Déclarant (point 48) : « Sécurité » d'une solution est complétée par la DSI ; « Liens » lui est ouvert depuis le 18 décembre
   const declarantForm = useStore.getState().role() === "declarant" && e.type === "application";
-  const defs = forRole(fieldsFor(e.type, db.customFields[e.type])).filter((d) => !(declarantForm && ["Sécurité", "Liens"].includes(d.group || "")));
+  const defs = forRole(fieldsFor(e.type, db.customFields[e.type])).filter((d) => !(declarantForm && d.group === "Sécurité"));
   const groups = [...new Set(defs.filter((d) => visible(d, f)).map((d) => d.group || "Autres"))];
   const isNew = !e.id || !db.entities[e.id];
   const role = useStore((s) => s.role)();

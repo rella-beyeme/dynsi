@@ -115,6 +115,8 @@ interface Store {
   /** Administrateurs : catalogue des types de matériel */
   /** Échéance de la collecte (point 12) et début de la revue périodique des outils (point 34) */
   setCollect(v: { deadline?: string; reviewSince?: string; target?: string }): void;
+  /** Messages aux déclarants : masquer, afficher ou réécrire un encadré */
+  setMessage(id: string, v: { off?: boolean; text?: string } | null, detail: string): void;
   setCatalog(c: DeviceCatalog): void;
   /** Parc & PRA et Arrivées : masquées tant qu'un administrateur ne les réaffiche pas (point 54) */
   fleetOn(): boolean;
@@ -534,6 +536,16 @@ export const useStore = create<Store>((set, get) => {
         audit(d, { action: "modification", target: "Collecte", detail: `Objectif : ${value.target || "aucun"} · échéance : ${value.deadline || "aucune"} · revue depuis : ${value.reviewSince || "aucune"}` });
       });
       remote(() => api.put("/api/settings/collect", { value: { deadline: value.deadline || "", reviewSince: value.reviewSince || "", target: value.target || "" } }));
+    },
+    setMessage(id, v, detail) {
+      const cur = { ...(get().db.settings?.messages || {}) };
+      if (v === null) delete cur[id];
+      else cur[id] = { ...(v.off !== undefined ? { off: v.off } : {}), ...(v.text !== undefined && v.text !== "" ? { text: v.text } : {}) };
+      commit((d) => {
+        d.settings = { ...(d.settings || {}), messages: cur };
+        audit(d, { action: "modification", target: "Messages aux déclarants", detail });
+      });
+      remote(() => api.put("/api/settings/messages", { value: cur, detail }));
     },
     fleetOn() {
       return get().db.settings?.modules?.fleet === true;

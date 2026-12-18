@@ -5,7 +5,8 @@ import type { DB, Entity, FieldDef } from "../model/types";
 import { fieldVisible, fieldsFor } from "../model/schema";
 import { Btn, FieldInput, Hint, Icon, Modal, openEntity } from "./kit";
 import { fieldPatch, fieldValue } from "../model/fields";
-import { EXPECT } from "../model/guidance";
+import { useMsg } from "../model/messages";
+import { MsgText } from "./MsgText";
 
 // =====================================================================
 // Déclarer ou compléter une solution, étape par étape.
@@ -30,8 +31,9 @@ export const SOLUTION_STEPS: Step[] = [
 
 /** Déclarant (point 48) : les deux premières étapes, puis le reste replié, « si vous savez » */
 const MAIN_STEPS = 2;
-/** Rubriques que le déclarant ne voit pas dans le formulaire : la DSI les complète */
-const DSI_FORM_GROUPS = ["Sécurité", "Liens"];
+/** Rubriques que le déclarant ne voit pas dans le formulaire : la DSI les complète.
+ *  « Liens » est rendu au déclarant le 18 décembre : c'est le service métier qui connaît l'adresse de son outil. */
+const DSI_FORM_GROUPS = ["Sécurité"];
 
 const empty = (v: any) => v === undefined || v === null || v === "" || (Array.isArray(v) && !v.length);
 const norm = (s: string) =>
@@ -119,7 +121,11 @@ export function SolutionForm({ id, initial, initialName, start, onClose }: { id?
   // Déclarant : fin des étapes principales (l'essentiel et le coût), puis étapes facultatives
   const optional = (i: number) => declarant && i >= MAIN_STEPS;
   const endOfMain = declarant && step === MAIN_STEPS - 1;
-  const shortLabel = (st: Step) => (declarant && st.rest ? "Licences" : st.short);
+  const mIntro = useMsg("formIntro");
+  const mOptional = useMsg("formOptional");
+  const mBought = useMsg("formDsiBought");
+  const mEnd = useMsg("formEndOfMain");
+  const shortLabel = (st: Step) => (declarant && st.rest ? "Licences, liens" : st.short);
 
   // Doublons possibles : même nom, ou un nom contenu dans l'autre
   const similar = useMemo(() => {
@@ -263,35 +269,42 @@ export function SolutionForm({ id, initial, initialName, start, onClose }: { id?
       </div>
 
       <div className="stack">
-        {optional(step) && (
-          <div className="callout small">
-            <Icon name="Info" size={15} />
-            <div>Étape facultative : remplissez ce que vous savez. Sinon, la DSI complétera. Vous pouvez terminer à tout moment.</div>
-          </div>
-        )}
-        {declarant && step === 1 && DSI_BOUGHT.includes(f.purchasedBy) && (
+        {mOptional.on && optional(step) && (
           <div className="callout small">
             <Icon name="Info" size={15} />
             <div>
-              {f.purchasedBy === "La DSI" ? "La DSI a acheté l'outil" : "Vous ne savez pas qui a acheté l'outil"} : le coût et le contrat, c'est la DSI qui les complète. Dites seulement à quel point vous en dépendez.
+              <MsgText text={mOptional.text} />
             </div>
           </div>
         )}
-        {endOfMain && (
+        {mBought.on && declarant && step === 1 && DSI_BOUGHT.includes(f.purchasedBy) && (
           <div className="callout small">
-            <Icon name="CircleCheck" size={15} />
-            <div>Avec cette étape, l'essentiel est fait : vous pouvez terminer. Les étapes suivantes sont facultatives, la DSI les complétera.</div>
+            <Icon name="Info" size={15} />
+            <div>
+              <MsgText text={mBought.text} vars={{ qui: f.purchasedBy === "La DSI" ? "La DSI a acheté l'outil" : "Vous ne savez pas qui a acheté l'outil" }} />
+            </div>
           </div>
         )}
-        {step === 0 && !existing && (
+        {mEnd.on && endOfMain && (
+          <div className="callout small">
+            <Icon name="CircleCheck" size={15} />
+            <div>
+              <MsgText text={mEnd.text} />
+            </div>
+          </div>
+        )}
+        {mIntro.on && step === 0 && !existing && (
           <div className="callout small">
             <Icon name="Info" size={15} />
             <div>
               <b>Recensons ensemble nos outils</b>
               <ol className="expect">
-                {EXPECT.map((l) => (
-                  <li key={l}>{l}</li>
-                ))}
+                {mIntro.text
+                  .split("\n")
+                  .filter((l) => l.trim())
+                  .map((l, i) => (
+                    <li key={i}>{l}</li>
+                  ))}
               </ol>
             </div>
           </div>

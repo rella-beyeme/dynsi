@@ -890,7 +890,9 @@ dataRouter.put("/custom-fields/:type", requireRole("admin"), wrap(async (req, re
 // ---------------------------------------------------------------------
 // Réglages (administrateurs) : catalogue des types de matériel
 // ---------------------------------------------------------------------
-const SETTINGS = ["deviceCatalog", "collect", "modules"];
+const SETTINGS = ["deviceCatalog", "collect", "modules", "messages"];
+/** Messages aux déclarants (18 décembre) : ceux que l'administrateur peut masquer ou réécrire */
+const MESSAGE_IDS = ["collectDate", "adminNote", "formIntro", "formOptional", "formDsiBought", "formEndOfMain", "bulkRoundTable"];
 const clip = (v, n) => (typeof v === "string" ? v.slice(0, n) : undefined);
 const QSETS = ["poste", "mobile", "serveur", "stockage", "reseau", "terrain", "bureau", "aucune"];
 function cleanCatalog(v) {
@@ -929,6 +931,19 @@ dataRouter.put("/settings/:key", requireRole("admin"), wrap(async (req, res) => 
     value = { deadline: d || null, reviewSince: r || null, target: t || null };
     text = `Objectif : ${t || "aucun"} · échéance de collecte : ${d || "aucune"} · revue des outils depuis : ${r || "aucune"}`;
     label = "Collecte";
+  } else if (key === "messages") {
+    const v = req.body?.value && typeof req.body.value === "object" ? req.body.value : {};
+    value = {};
+    for (const id of MESSAGE_IDS) {
+      const m = v[id];
+      if (!m || typeof m !== "object") continue;
+      const one = {};
+      if (typeof m.off === "boolean") one.off = m.off;
+      if (typeof m.text === "string" && m.text.trim() && id !== "collectDate") one.text = m.text.replace(/\r/g, "").slice(0, 600);
+      if (Object.keys(one).length) value[id] = one;
+    }
+    text = clip(String(req.body?.detail || ""), 200) || "Messages aux déclarants modifiés";
+    label = "Messages aux déclarants";
   } else if (key === "modules") {
     // Pages masquées (point 54) : Parc & PRA et Arrivées, données gardées en base
     value = { fleet: req.body?.value?.fleet === true };

@@ -11,6 +11,7 @@ import { PageRights } from "./admin/AccessEditor";
 import { RequestsPage, UsersPage, useAdminUsers } from "./admin/Users";
 import { AtlasReprise } from "./admin/AtlasReprise";
 import { MaintenanceSettings } from "./admin/MaintenanceSettings";
+import { MessagesSettings } from "./admin/MessagesSettings";
 import { OrgTree } from "./admin/OrgTree";
 import { FieldsEditor } from "./admin/FieldsEditor";
 import { InterviewTracker } from "../ui/InterviewTracker";
@@ -20,12 +21,12 @@ import { InterviewTracker } from "../ui/InterviewTracker";
 // thème, une page par rubrique, au lieu d'une longue page empilée.
 // =====================================================================
 
-type Section = "utilisateurs" | "demandes" | "prepares" | "organisation" | "champs" | "materiel" | "collecte" | "pages" | "schemas" | "donnees" | "reprise" | "maintenance" | "connexion";
+type Section = "utilisateurs" | "demandes" | "prepares" | "organisation" | "champs" | "materiel" | "collecte" | "messages" | "pages" | "schemas" | "donnees" | "reprise" | "maintenance" | "connexion";
 const MENU: { h: string; items: [Section, string][] }[] = [
   { h: "Accès", items: [["utilisateurs", "Utilisateurs"], ["demandes", "Demandes d'accès"], ["prepares", "Accès préparés"], ["schemas", "Schémas à réattribuer"]] },
   { h: "Organisation", items: [["organisation", "Directions et départements"]] },
   { h: "Modèle de données", items: [["champs", "Champs des fiches"], ["materiel", "Types de matériel"]] },
-  { h: "Données", items: [["collecte", "Collecte"], ["pages", "Pages affichées"], ["donnees", "Import, export et sauvegarde"], ["reprise", "Reprise d'Atlas"]] },
+  { h: "Données", items: [["collecte", "Collecte"], ["messages", "Messages aux déclarants"], ["pages", "Pages affichées"], ["donnees", "Import, export et sauvegarde"], ["reprise", "Reprise d'Atlas"]] },
   { h: "Service", items: [["maintenance", "Maintenance"]] },
   { h: "Sécurité", items: [["connexion", "Connexion (Microsoft, AD)"]] },
 ];
@@ -46,7 +47,7 @@ export default function Settings({ params = {} }: { params?: Record<string, stri
       <nav className="set-nav" aria-label="Paramètres">
         <div className="set-title">Paramètres</div>
         {MENU.map((m) => {
-          const items = m.items.filter(([k]) => (serverAdmin || !["utilisateurs", "demandes", "prepares", "connexion"].includes(k)) && (!["reprise", "maintenance"].includes(k) || isAdmin));
+          const items = m.items.filter(([k]) => (serverAdmin || !["utilisateurs", "demandes", "prepares", "connexion"].includes(k)) && (!["reprise", "maintenance", "messages"].includes(k) || isAdmin));
           if (!items.length) return null;
           return (
             <React.Fragment key={m.h}>
@@ -95,6 +96,7 @@ export default function Settings({ params = {} }: { params?: Record<string, stri
         {section === "donnees" && <DataSection isAdmin={isAdmin} />}
         {section === "reprise" && isAdmin && <AtlasReprise />}
         {section === "maintenance" && isAdmin && <MaintenanceSettings />}
+        {section === "messages" && isAdmin && <MessagesSettings />}
         {section === "connexion" && (
           <div className="stack">
             <div className="set-h">
