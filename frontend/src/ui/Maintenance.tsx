@@ -102,6 +102,11 @@ export function MaintenancePage({ m, onBack }: { m?: Maintenance | null; onBack?
         <div className="mt-auto">
           <span className="mt-spin" /> La page se recharge toute seule.
         </div>
+        {DEMO && (
+          <button className="mt-demo" onClick={() => useStore.getState().setUser("Rémi (Méthodes & Process)")}>
+            Version de test : revenir en administrateur pour rouvrir
+          </button>
+        )}
       </div>
     </div>
   );
