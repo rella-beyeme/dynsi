@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { isCostField } from "../model/access";
 import { useStore } from "../model/store";
 import type { Entity, EntityType, RelationKind } from "../model/types";
 import { RELATIONS, TYPES, fieldsFor, riskScore, fieldVisible } from "../model/schema";
@@ -16,7 +17,12 @@ import type { FieldDef } from "../model/types";
 
 const visible = fieldVisible;
 /** Champs visibles pour le rôle courant (les champs « DSI » sont masqués aux déclarants) */
-const forRole = (defs: FieldDef[]) => (useStore.getState().role() === "declarant" ? defs.filter((d) => !d.dsiOnly && !d.hidden) : defs.filter((d) => !d.hidden));
+// Rôles et accès (28 décembre) : un contributeur qui ne voit pas les coûts ne voit pas leurs champs
+const forRole = (defs: FieldDef[]) => {
+  const st = useStore.getState();
+  const noCost = st.hidesCosts();
+  return (st.role() === "declarant" ? defs.filter((d) => !d.dsiOnly && !d.hidden) : defs.filter((d) => !d.hidden)).filter((d) => !(noCost && isCostField(d)));
+};
 const empty = (v: any) => v === undefined || v === null || v === "" || (Array.isArray(v) && !v.length);
 
 type Tab = "fiche" | "liens" | "flux" | "conformite" | "historique";

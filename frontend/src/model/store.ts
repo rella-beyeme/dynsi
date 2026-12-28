@@ -8,6 +8,7 @@ import { migrateDB, migrateSchemas } from "./migrate";
 import { localAccess } from "./diagrams";
 import { catalogOf, setCurrentCatalog, type DeviceCatalog } from "./catalog";
 import { mergeScopes, readable, writable, has, type Scopes } from "./scopes";
+import { accessOf, type RoleAccess, type RoleAccessSettings } from "./access";
 
 // =====================================================================
 // État applicatif.
@@ -120,6 +121,11 @@ interface Store {
   setCatalog(c: DeviceCatalog): void;
   /** Parc & PRA et Arrivées : masquées tant qu'un administrateur ne les réaffiche pas (point 54) */
   fleetOn(): boolean;
+  /** Rôles et accès (28 décembre) : réglage du rôle courant, ou null (tout permis) */
+  access(): RoleAccess | null;
+  /** Le rôle courant ne voit pas les coûts et contrats (réglage Rôles et accès) */
+  hidesCosts(): boolean;
+  setRoleAccess(v: RoleAccessSettings, detail: string): void;
   setFleet(on: boolean): void;
 }
 
@@ -172,9 +178,11 @@ export const useStore = create<Store>((set, get) => {
       const role = get().role();
       if (role === "admin" || role === "superadmin") return true;
       if (type === "admin") return false;
-      if (role === "editor") return true;
+      // Rôles et accès (28 décembre) : modifier et valider se règlent pour tout le rôle
+      const acc = get().access();
+      if (role === "editor") return type === "validate" ? !acc || acc.validate : !acc || acc.write;
       if (type === "validate") return false;
-      if (role === "business") return !type || type === "diagram" || ["process", "actor", "data"].includes(type);
+      if (role === "business") return (!acc || acc.write) && (!type || type === "diagram" || ["process", "actor", "data"].includes(type));
       if (role === "declarant") {
         const sc = get().scopes();
         if (!type) return true;
@@ -186,8 +194,10 @@ export const useStore = create<Store>((set, get) => {
     canEdit(e) {
       if (!e) return false;
       const role = get().role();
-      if (role === "admin" || role === "superadmin" || role === "editor") return true;
-      if (role === "business") return ["process", "actor", "data"].includes(e.type);
+      if (role === "admin" || role === "superadmin") return true;
+      const acc = get().access();
+      if (role === "editor") return !acc || acc.write;
+      if (role === "business") return (!acc || acc.write) && ["process", "actor", "data"].includes(e.type);
       // Le déclarant modifie toutes les fiches Solution (relues par la DSI) et les objets de ses périmètres
       if (role === "declarant") return writable(get().scopes()).has(e.type);
       return false;
@@ -549,6 +559,20 @@ export const useStore = create<Store>((set, get) => {
     },
     fleetOn() {
       return get().db.settings?.modules?.fleet === true;
+    },
+    access() {
+      return accessOf(get().db.settings, get().role());
+    },
+    hidesCosts() {
+      const a = get().access();
+      return !!a && !a.costs;
+    },
+    setRoleAccess(v, detail) {
+      commit((d) => {
+        d.settings = { ...(d.settings || {}), roleAccess: v };
+        audit(d, { action: "modification", target: "Rôles et accès", detail });
+      });
+      remote(() => api.put("/api/settings/roleAccess", { value: v }));
     },
     setFleet(on) {
       commit((d) => {

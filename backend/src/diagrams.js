@@ -12,6 +12,7 @@
 import { q } from "./db.js";
 import { ROLES } from "./security.js";
 import { canDrawScope, canSeeMap } from "./scopes.js";
+import { infraOk, pageOk, writeOk } from "./access.js";
 
 export const KINDS = ["applicatif", "infrastructure"];
 export const INFRA_VIEWS = ["logique", "physique"];
@@ -23,11 +24,11 @@ const LVL = { read: 1, write: 2 };
 const hasScope = (scopes, k, lvl) => (LVL[scopes?.[k]] || 0) >= LVL[lvl];
 
 /** Peut ouvrir la page Schémas */
-export const seesStudio = (u) => ROLES[u.role] >= ROLES.business || (u.role === "declarant" && canSeeMap(u.scopes || {}));
+export const seesStudio = (u) => (ROLES[u.role] >= ROLES.business && pageOk(u, "studio")) || (u.role === "declarant" && canSeeMap(u.scopes || {}));
 /** Peut créer ou modifier un schéma */
-export const drawsStudio = (u) => ROLES[u.role] >= ROLES.business || (u.role === "declarant" && canDrawScope(u.scopes || {}));
+export const drawsStudio = (u) => (ROLES[u.role] >= ROLES.business && pageOk(u, "studio") && writeOk(u)) || (u.role === "declarant" && canDrawScope(u.scopes || {}));
 /** A accès à la page Infrastructure (DSI, ou déclarant avec le périmètre « infra ») */
-export const seesInfra = (u) => ROLES[u.role] >= ROLES.editor || (u.role === "declarant" && hasScope(u.scopes || {}, "infra", "read"));
+export const seesInfra = (u) => (ROLES[u.role] >= ROLES.editor && infraOk(u)) || (u.role === "declarant" && hasScope(u.scopes || {}, "infra", "read"));
 
 /** Le rattachement de la personne et tous ses parents (département → direction) */
 export async function unitChain(unit) {

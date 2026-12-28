@@ -8,6 +8,7 @@ import { fieldPatch, fieldValue } from "../model/fields";
 import { useMsg } from "../model/messages";
 import { MsgText } from "./MsgText";
 import { Links } from "./EntityPanel";
+import { isCostField } from "../model/access";
 
 // =====================================================================
 // Déclarer ou compléter une solution, étape par étape.
@@ -49,8 +50,10 @@ const norm = (s: string) =>
 
 /** Champs de chaque étape, pour ce rôle (un déclarant ne voit ni coûts ni contrat) */
 function stepFields(db: DB, declarant: boolean, f: Record<string, any>): FieldDef[][] {
+  // Rôles et accès (28 décembre) : sans les coûts, leurs champs disparaissent du formulaire
+  const noCost = useStore.getState().hidesCosts();
   const all = fieldsFor("application", db.customFields.application)
-    .filter((d) => !d.hidden && !(declarant && (d.dsiOnly || DSI_FORM_GROUPS.includes(d.group || ""))))
+    .filter((d) => !d.hidden && !(declarant && (d.dsiOnly || DSI_FORM_GROUPS.includes(d.group || ""))) && !(noCost && isCostField(d)))
     // Valeurs réservées à la DSI (statut « En projet ») retirées pour le déclarant
     .map((d) => (declarant && d.dsiValues ? { ...d, options: d.options?.filter((o) => !d.dsiValues!.includes(o)) } : d));
   const taken = new Set<string>();

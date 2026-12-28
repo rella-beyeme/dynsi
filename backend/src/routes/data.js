@@ -10,6 +10,7 @@ import { config } from "../config.js";
 import { HIDDEN_TYPES, actorMap, canPilot, canSeeMap, customReserved, effectiveScopes, keepDsi, ofMyDirection, readableTypes, stripDsi } from "../scopes.js";
 import { INFRA_VIEWS, KINDS, LEVELS, SHARE_KINDS, accessMap, accessOf, activeUser, atLeast, drawsStudio, seesInfra, seesStudio } from "../diagrams.js";
 import { runConnector } from "../connectors/index.js";
+import { cleanAccess, costsOk, infraOk, keepFields, pageOk, validateOk, viewFields, writeOk } from "../access.js";
 
 export const dataRouter = express.Router();
 
@@ -181,6 +182,36 @@ dataRouter.get("/bootstrap", wrap(async (req, res) => {
     disc.rows = [];
     aud.rows = aud.rows.filter((a) => !a.target_id || seen.has(a.target_id));
   }
+  // Rôles et accès (28 décembre) : pages et droits réglés pour tout le rôle par l'administrateur
+  if (u.access) {
+    const hidden = new Set();
+    if (!pageOk(u, "parc") || !infraOk(u)) hidden.add("device");
+    if (!pageOk(u, "arrivees") || !infraOk(u)) ["profile", "arrival"].forEach((t) => hidden.add(t));
+    if (!pageOk(u, "risques")) hidden.add("risk");
+    if (hidden.size) {
+      ents.rows = ents.rows.filter((r) => !hidden.has(r.type));
+      const seen = new Set(ents.rows.map((r) => r.id));
+      rels.rows = rels.rows.filter((r) => seen.has(r.from_id) && seen.has(r.to_id));
+      aud.rows = aud.rows.filter((a) => !a.target_id || seen.has(a.target_id) || a.target_type === "schéma");
+    }
+    if (!costsOk(u)) ents.rows = ents.rows.map((r) => ({ ...r, fields: viewFields(u, r.fields, customReserved(cfs.rows, r.type)) }));
+    if (!pageOk(u, "decouverte") || !infraOk(u)) {
+      srcs.rows = [];
+      disc.rows = [];
+    }
+    if (!pageOk(u, "conformite")) {
+      for (const x of [reqs, asm, fws]) x.rows = [];
+    }
+    if (!pageOk(u, "fournisseurs")) ans.rows = [];
+    if (!pageOk(u, "studio")) {
+      dgs.rows = [];
+      revs.rows = [];
+    } else if (!infraOk(u)) {
+      dgs.rows = dgs.rows.filter((d) => d.kind !== "infrastructure");
+      const ok = new Set(dgs.rows.map((d) => d.id));
+      revs.rows = revs.rows.filter((r) => ok.has(r.diagram_id));
+    }
+  }
   // Déclarant : seulement les données de ses périmètres, sans les coûts ni les contrats
   if (u.role === "declarant") {
     const sc = u.scopes || { solutions: "write" };
@@ -281,6 +312,11 @@ dataRouter.put("/entities/:id", wrap(async (req, res) => {
       req._mine = mine;
       req._reserved = reserved;
     }
+    // Rôles et accès : un contributeur qui ne voit pas les coûts ne les modifie pas
+    if (!costsOk(u)) {
+      req._reserved = customReserved((await c.query("SELECT * FROM custom_field")).rows, b.type);
+      fields = keepFields(u, fields, before?.fields || {}, req._reserved);
+    }
     if (before && before.type !== b.type) throw new HttpError(409, "Le type d'un objet ne peut pas changer");
     if (before && !canWriteType(u, before.type)) throw new HttpError(403, "Droits insuffisants");
     if (b.type === "application") {
@@ -327,7 +363,7 @@ dataRouter.put("/entities/:id", wrap(async (req, res) => {
     }
     return row;
   });
-  res.json(mapEntity(u.role === "declarant" ? { ...out, fields: stripDsi(out.fields, !!req._mine, req._reserved) } : out));
+  res.json(mapEntity(u.role === "declarant" ? { ...out, fields: stripDsi(out.fields, !!req._mine, req._reserved) } : { ...out, fields: viewFields(u, out.fields, req._reserved) }));
 }));
 
 function pick(row, keys) {
@@ -338,6 +374,7 @@ function pick(row, keys) {
 
 // Fusionner deux fiches en doublon (DSI) : liens, références et champs vides repris, l'autre nom gardé
 dataRouter.post("/entities/:id/merge", requireRole("editor"), wrap(async (req, res) => {
+  if (!writeOk(user(req))) throw new HttpError(403, "Droits insuffisants");
   const into = String(req.body?.into || "");
   const id = req.params.id;
   if (!ID_RE.test(id) || !ID_RE.test(into) || id === into) throw new HttpError(400, "Fusion impossible");
@@ -382,7 +419,7 @@ dataRouter.post("/entities/:id/merge", requireRole("editor"), wrap(async (req, r
     await audit(req, "fusion", dst.type, into, { text: `« ${src.name} » fusionnée dans « ${dst.name} »`, before: src.fields }, dst.name, c);
     return row;
   });
-  res.json(mapEntity(out));
+  res.json(mapEntity({ ...out, fields: viewFields(user(req), out.fields) }));
 }));
 
 dataRouter.delete("/entities/:id", wrap(async (req, res) => {
@@ -412,6 +449,7 @@ dataRouter.delete("/entities/:id", wrap(async (req, res) => {
 
 /** Validation d'une déclaration par la DSI (contributeur ou administrateur). */
 dataRouter.post("/entities/:id/validate", requireRole("editor"), wrap(async (req, res) => {
+  if (!validateOk(user(req))) throw new HttpError(403, "La validation des déclarations n'est pas ouverte à votre rôle");
   const out = await tx(async (c) => {
     const e = (await c.query("SELECT * FROM entity WHERE id=$1 FOR UPDATE", [req.params.id])).rows[0];
     if (!e) throw new HttpError(404, "Objet introuvable");
@@ -421,11 +459,12 @@ dataRouter.post("/entities/:id/validate", requireRole("editor"), wrap(async (req
     await audit(req, "validation", "application", e.id, { text: `Déclaration de ${e.fields.declaredByName || e.fields.declaredBy} validée` }, e.name, c);
     return row;
   });
-  res.json(mapEntity(out));
+  res.json(mapEntity({ ...out, fields: viewFields(user(req), out.fields) }));
 }));
 
 /** La DSI relit une modification de déclarant : « revue » (on efface la marque) ou question au déclarant. */
 dataRouter.post("/entities/:id/review", requireRole("editor"), wrap(async (req, res) => {
+  if (!validateOk(user(req))) throw new HttpError(403, "La relecture des déclarations n'est pas ouverte à votre rôle");
   const { action, text } = req.body || {};
   if (!["done", "question"].includes(action)) throw new HttpError(400, "Action inconnue");
   const question = str(text, 2000)?.trim();
@@ -442,7 +481,7 @@ dataRouter.post("/entities/:id/review", requireRole("editor"), wrap(async (req, 
     await audit(req, action === "done" ? "validation" : "modification", "application", e.id, { text: action === "done" ? `Modification de ${e.fields.reviewByName || "un déclarant"} relue par la DSI` : `Question de la DSI : ${question}` }, e.name, c);
     return row;
   });
-  res.json(mapEntity(out));
+  res.json(mapEntity({ ...out, fields: viewFields(user(req), out.fields) }));
 }));
 
 /** Le déclarant répond à la question de la DSI ; la fiche repasse « à revoir ». */
@@ -459,7 +498,7 @@ dataRouter.post("/entities/:id/answer", wrap(async (req, res) => {
     await audit(req, "modification", "application", e.id, { text: `Réponse à la DSI : ${answer}` }, e.name, c);
     return row;
   });
-  res.json(mapEntity(out));
+  res.json(mapEntity({ ...out, fields: viewFields(user(req), out.fields) }));
 }));
 
 /** Veille du marché (DSI) : cherche les alternatives à une solution via le serveur IA configuré. */
@@ -486,7 +525,7 @@ dataRouter.post("/entities/:id/watch", requireRole("editor"), wrap(async (req, r
   const fields = { ...e.fields, marketWatch: (stamp + text).slice(0, 4000) };
   const row = (await q("UPDATE entity SET fields=$2, version=version+1, updated_by=$3, updated_at=now() WHERE id=$1 RETURNING *", [e.id, fields, who(req)])).rows[0];
   await audit(req, "modification", "application", e.id, { text: "Veille du marché mise à jour (serveur IA)" }, e.name);
-  res.json(mapEntity(row));
+  res.json(mapEntity({ ...row, fields: viewFields(user(req), row.fields) }));
 }));
 
 function watchPrompt(e) {
@@ -512,6 +551,7 @@ dataRouter.post("/relations", wrap(async (req, res) => {
   const meta = RELATIONS[kind];
   if (!meta) throw new HttpError(400, "Type de lien inconnu");
   const u = user(req);
+  if (!writeOk(u)) throw new HttpError(403, "Droits insuffisants");
   if (ROLES[u.role] < ROLES.editor && !(u.role === "business" && BUSINESS_RELATIONS.includes(kind)) && u.role !== "declarant")
     throw new HttpError(403, "Droits insuffisants");
   const ents = (await q("SELECT id, type, name, fields FROM entity WHERE id = ANY($1)", [[from, to]])).rows;
@@ -537,6 +577,7 @@ dataRouter.delete("/relations/:id", wrap(async (req, res) => {
   const r = (await q("SELECT r.*, a.name an, a.type at, a.fields af, b.name bn FROM relation r JOIN entity a ON a.id=r.from_id JOIN entity b ON b.id=r.to_id WHERE r.id=$1", [req.params.id])).rows[0];
   if (!r) return res.json({ ok: true });
   const u = user(req);
+  if (!writeOk(u)) throw new HttpError(403, "Droits insuffisants");
   const declarantOk = u.role === "declarant" && canWriteType(u, r.at) && (r.at !== "application" || DECLARANT_RELATIONS.includes(r.kind));
   if (ROLES[u.role] < ROLES.editor && !(u.role === "business" && BUSINESS_RELATIONS.includes(r.kind)) && !declarantOk) throw new HttpError(403, "Droits insuffisants");
   await tx(async (c) => {
@@ -555,6 +596,7 @@ dataRouter.delete("/relations/:id", wrap(async (req, res) => {
 // Conformité
 // ---------------------------------------------------------------------
 dataRouter.put("/assessments", wrap(async (req, res) => {
+  if (!pageOk(user(req), "conformite")) throw new HttpError(403, "La page Conformité n'est pas ouverte à votre rôle");
   const { requirementId, entityId, status, evidence } = req.body || {};
   const e = (await q("SELECT type, name FROM entity WHERE id=$1", [entityId])).rows[0];
   const r = (await q("SELECT ref FROM requirement WHERE id=$1", [requirementId])).rows[0];
@@ -572,6 +614,7 @@ dataRouter.put("/assessments", wrap(async (req, res) => {
 }));
 
 dataRouter.post("/requirements", requireRole("editor"), wrap(async (req, res) => {
+  if (!pageOk(user(req), "conformite") || !writeOk(user(req))) throw new HttpError(403, "La page Conformité n'est pas ouverte à votre rôle");
   const { id, frameworkId, ref, title, appliesTo } = req.body || {};
   const fw = (await q("SELECT editable FROM framework WHERE id=$1", [frameworkId])).rows[0];
   if (!fw?.editable) throw new HttpError(403, "Ce référentiel n'est pas modifiable");
@@ -582,6 +625,7 @@ dataRouter.post("/requirements", requireRole("editor"), wrap(async (req, res) =>
 }));
 
 dataRouter.put("/vendors/:id/answers", requireRole("editor"), wrap(async (req, res) => {
+  if (!pageOk(user(req), "fournisseurs") || !writeOk(user(req))) throw new HttpError(403, "La page Fournisseurs n'est pas ouverte à votre rôle");
   const v = (await q("SELECT name FROM entity WHERE id=$1 AND type='vendor'", [req.params.id])).rows[0];
   if (!v) throw new HttpError(404, "Fournisseur introuvable");
   const answers = (Array.isArray(req.body?.answers) ? req.body.answers : []).slice(0, 50);
@@ -601,6 +645,7 @@ dataRouter.put("/vendors/:id/answers", requireRole("editor"), wrap(async (req, r
 // Découverte
 // ---------------------------------------------------------------------
 dataRouter.patch("/discovery/:id", requireRole("editor"), wrap(async (req, res) => {
+  if (!pageOk(user(req), "decouverte") || !infraOk(user(req)) || !writeOk(user(req))) throw new HttpError(403, "La page Découverte n'est pas ouverte à votre rôle");
   const { status, matchedEntityId } = req.body || {};
   const r = (await q("UPDATE discovery_item SET status=$2, matched_entity_id=$3 WHERE id=$1 RETURNING label", [req.params.id, status, matchedEntityId || null])).rows[0];
   if (!r) throw new HttpError(404, "Élément introuvable");
@@ -609,6 +654,7 @@ dataRouter.patch("/discovery/:id", requireRole("editor"), wrap(async (req, res) 
 }));
 
 dataRouter.post("/discovery/sources/:id/run", requireRole("editor"), wrap(async (req, res) => {
+  if (!pageOk(user(req), "decouverte") || !infraOk(user(req)) || !writeOk(user(req))) throw new HttpError(403, "La page Découverte n'est pas ouverte à votre rôle");
   let n;
   try {
     n = await runConnector(req.params.id);
@@ -890,7 +936,7 @@ dataRouter.put("/custom-fields/:type", requireRole("admin"), wrap(async (req, re
 // ---------------------------------------------------------------------
 // Réglages (administrateurs) : catalogue des types de matériel
 // ---------------------------------------------------------------------
-const SETTINGS = ["deviceCatalog", "collect", "modules", "messages"];
+const SETTINGS = ["deviceCatalog", "collect", "modules", "messages", "roleAccess"];
 /** Messages aux déclarants (18 décembre) : ceux que l'administrateur peut masquer ou réécrire */
 const MESSAGE_IDS = ["collectDate", "adminNote", "formIntro", "formOptional", "formDsiBought", "formEndOfMain", "bulkRoundTable"];
 const clip = (v, n) => (typeof v === "string" ? v.slice(0, n) : undefined);
@@ -944,6 +990,12 @@ dataRouter.put("/settings/:key", requireRole("admin"), wrap(async (req, res) => 
     }
     text = clip(String(req.body?.detail || ""), 200) || "Messages aux déclarants modifiés";
     label = "Messages aux déclarants";
+  } else if (key === "roleAccess") {
+    // Rôles et accès (28 décembre) : pages et droits des contributeurs, réglés pour tout le rôle
+    value = cleanAccess(req.body?.value);
+    const NAMES = { editor: "Contributeur (DSI)", business: "Contributeur métier" };
+    text = Object.entries(value).map(([r, a]) => `${NAMES[r]} : pages ${a.pages.join(", ") || "aucune"} ; coûts ${a.costs ? "oui" : "non"} ; infrastructure ${a.infra ? "oui" : "non"} ; modifier ${a.write ? "oui" : "non"} ; valider ${a.validate ? "oui" : "non"}`).join(" · ") || "Réglage d'origine";
+    label = "Rôles et accès";
   } else if (key === "modules") {
     // Pages masquées (point 54) : Parc & PRA et Arrivées, données gardées en base
     value = { fleet: req.body?.value?.fleet === true };

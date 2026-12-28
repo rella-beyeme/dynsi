@@ -291,7 +291,7 @@ export interface DB {
   audit: AuditEntry[];
   customFields: Partial<Record<EntityType, FieldDef[]>>;
   /** Réglages des administrateurs (catalogue des types de matériel) */
-  settings?: { deviceCatalog?: any; collect?: { deadline?: string | null; reviewSince?: string | null; target?: string | null }; modules?: { fleet?: boolean }; messages?: Record<string, { off?: boolean; text?: string }> };
+  settings?: { deviceCatalog?: any; collect?: { deadline?: string | null; reviewSince?: string | null; target?: string | null }; modules?: { fleet?: boolean }; messages?: Record<string, { off?: boolean; text?: string }>; roleAccess?: import("./access").RoleAccessSettings };
   /** Administrateurs : personnes connectées sans accès (invités) */
   pendingAccess?: { id: number; display_name?: string; username: string; email?: string; access_request?: { need: string; direction?: string; note?: string; at: string } | null; last_login_at?: string }[];
   currentUser: string;

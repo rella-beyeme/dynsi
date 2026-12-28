@@ -1,6 +1,7 @@
 import { q } from "./db.js";
 import { effectiveScopes, writableTypes } from "./scopes.js";
 import { config } from "./config.js";
+import { accessFor, writeOk } from "./access.js";
 
 /** « Invité » (guest) : connecté mais sans aucun accès, en attente qu'un administrateur lui donne un rôle. */
 export const ROLES = { superadmin: 5, admin: 4, editor: 3, business: 2, declarant: 1, guest: 0 };
@@ -25,6 +26,8 @@ export async function requireAuth(req, res, next) {
     s.role = u.role;
     s.scopes = u.role === "declarant" ? effectiveScopes(u) : undefined;
     s.org_unit = u.org_unit || undefined;
+    // Rôles et accès (28 décembre) : pages et droits réglés par l'administrateur pour tout le rôle
+    s.access = ["editor", "business"].includes(u.role) ? accessFor((await q("SELECT value FROM app_setting WHERE key='roleAccess'")).rows[0]?.value, u.role) : undefined;
     // Invité : aucune donnée, quelle que soit la route
     if (!ROLES[u.role]) return res.status(403).json({ error: "Votre accès est en attente : un administrateur va vous donner vos droits.", code: "PENDING_ACCESS" });
     next();
@@ -37,6 +40,7 @@ export const requireRole = (min) => (req, res, next) =>
   (ROLES[req.session.user.role] || 0) >= ROLES[min] && ROLES[req.session.user.role] > 0 ? next() : res.status(403).json({ error: "Droits insuffisants" });
 
 export function canWriteType(user, type) {
+  if (!writeOk(user)) return false;
   if (ROLES[user.role] >= ROLES.editor) return true;
   // Déclarant : les fiches Solution, plus les types de ses périmètres ouverts en modification
   if (user.role === "declarant") return writableTypes(user.scopes || { solutions: "write" }).has(type);

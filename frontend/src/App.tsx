@@ -26,6 +26,7 @@ import Fleet from "./pages/Fleet";
 import Arrivals from "./pages/Arrivals";
 import DeclarantHome from "./pages/DeclarantHome";
 import { has, type ScopeKey, type Scopes } from "./model/scopes";
+import type { RoleAccess } from "./model/access";
 import { ChangePasswordForm } from "./pages/Login";
 
 const Studio = lazy(() => import("./pages/Studio"));
@@ -57,10 +58,12 @@ const NAV: { id: Page; label: string; icon: string; section?: string; roles?: Ro
  *  suivent les pages réellement affichées. */
 /** Pages masquées pour tous tant qu'un administrateur ne les réaffiche pas (point 54) ; les données restent en base */
 export const FLEET_PAGES: Page[] = ["parc", "arrivees"];
-export function navFor(role: Role, scopes: Scopes = {}, fleet = false) {
+export function navFor(role: Role, scopes: Scopes = {}, fleet = false, access: RoleAccess | null = null) {
   // Invité : rien (il ne voit que la page d'attente)
   const visible = NAV.filter((n) => fleet || !FLEET_PAGES.includes(n.id));
-  const items = role === "guest" ? [] : role === "declarant" ? visible.filter((n) => n.scope && has(scopes, n.scope)) : visible.filter((n) => !n.roles || n.roles.includes(role));
+  let items = role === "guest" ? [] : role === "declarant" ? visible.filter((n) => n.scope && has(scopes, n.scope)) : visible.filter((n) => !n.roles || n.roles.includes(role));
+  // Rôles et accès (28 décembre) : pages choisies par l'administrateur pour tout le rôle ; le tableau de bord reste
+  if (access) items = items.filter((n) => n.id === "accueil" || access.pages.includes(n.id));
   const out: typeof NAV = [];
   let section: string | undefined;
   for (const n of NAV) {
@@ -81,7 +84,8 @@ export default function App() {
   const role = useStore((s) => s.role)();
   const scopes = useStore((s) => s.scopes)();
   const fleet = useStore((s) => s.fleetOn)();
-  const nav = navFor(role, scopes, fleet);
+  const access = useStore((s) => s.access)();
+  const nav = navFor(role, scopes, fleet, access);
   const [openId, setOpenId] = useState<string>();
   const closePanel = useCallback(() => setOpenId(undefined), []);
   // Compléter une solution étape par étape, à la première étape pas finie
@@ -279,7 +283,7 @@ function Palette({ onClose, onOpen }: { onClose: () => void; onOpen: (id: string
       .filter((e) => !n || e.name.toLowerCase().includes(n) || (e.code || "").toLowerCase().includes(n) || (e.f.hostname || "").toLowerCase().includes(n) || (e.f.ip || "").includes(n))
       .slice(0, 12)
       .map((e) => ({ id: e.id, label: e.name, sub: TYPES[e.type].label, icon: TYPES[e.type].icon, color: TYPES[e.type].color, run: () => onOpen(e.id) }));
-    const pages = navFor(useStore.getState().role(), useStore.getState().scopes(), useStore.getState().fleetOn()).filter((p) => !n || p.label.toLowerCase().includes(n)).map((p) => ({ id: p.id, label: p.label, sub: "Aller à", icon: p.icon, color: "#64748b", run: () => (go(p.id), onClose()) }));
+    const pages = navFor(useStore.getState().role(), useStore.getState().scopes(), useStore.getState().fleetOn(), useStore.getState().access()).filter((p) => !n || p.label.toLowerCase().includes(n)).map((p) => ({ id: p.id, label: p.label, sub: "Aller à", icon: p.icon, color: "#64748b", run: () => (go(p.id), onClose()) }));
     return [...ents, ...pages].slice(0, 16);
   }, [q, db.entities]);
   return (

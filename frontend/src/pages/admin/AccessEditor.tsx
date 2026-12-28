@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { accessOf } from "../../model/access";
 import { useStore } from "../../model/store";
 import { ROLE_LABEL, api } from "../../api";
 import { PRESETS, SCOPE_DEFS, SCOPE_GROUPS, mergeScopes, presetOf, type Level, type ScopeKey, type Scopes } from "../../model/scopes";
@@ -111,7 +112,9 @@ export function PageRights({ value, onChange, fromGroups }: { value: Scopes; onC
 /** Ce que la personne verra dans le menu, pour ce rôle et ces droits */
 export function WillSee({ role, scopes }: { role: string; scopes: Scopes }) {
   const eff = role === "declarant" ? mergeScopes(scopes.solutions ? {} : { solutions: "write" }, scopes) : {};
-  const items = navFor(role as any, eff, useStore.getState().fleetOn());
+  const st = useStore.getState();
+  const acc = accessOf(st.db.settings, role);
+  const items = navFor(role as any, eff, st.fleetOn(), acc);
   const ids = new Set(items.map((n) => n.id));
   const all = navFor("superadmin" as any, {}, useStore.getState().fleetOn());
   if (role === "guest") return <p className="small muted">Seulement la page d'attente : « un administrateur va vous donner vos droits ».</p>;
@@ -132,6 +135,11 @@ export function WillSee({ role, scopes }: { role: string; scopes: Scopes }) {
         );
       })}
       {role === "declarant" && <li className="muted small mt-s">Dans les fiches : coûts détaillés et contrats masqués ; coût estimé visible pour les outils de sa direction.</li>}
+      {acc && (
+        <li className="muted small mt-s">
+          Réglé pour tout le rôle dans Paramètres › Rôles et accès{!acc.costs ? " · coûts et contrats masqués" : ""}{!acc.write ? " · lecture seule" : ""}{role === "editor" && !acc.validate ? " · sans validation" : ""}.
+        </li>
+      )}
     </ul>
   );
 }
