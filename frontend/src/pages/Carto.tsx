@@ -734,6 +734,12 @@ function UnitMap({ params, onOpen }: { params: Record<string, string>; onOpen: (
               </button>
             </div>
           )}
+          {/* Retour de Guilhem (23 décembre) : la vue des liens, amont et aval, en un clic */}
+          {["application", "infra", "data"].includes(fx!.type) && (
+            <Btn small icon="Share2" className="carto-links" onClick={() => go("carto", { mode: "liens", focus: fx!.id, sens: "both" })}>
+              Voir ses liens (amont et aval)
+            </Btn>
+          )}
           {/* Les trois questions restent toujours proposées ; celle en cours est marquée (commentaire du 17 décembre) */}
           {QBTN.map(([k, t]) => (
             <button key={k} type="button" aria-pressed={k === q} className={`carto-q ${k === q ? "on" : ""} ${!q && k === "impact" ? "carto-q-main" : ""}`} onClick={() => set({ q: k })}>

@@ -263,7 +263,7 @@ export interface SavedView {
   createdAt: string;
 }
 
-export type MapMode = "ecosysteme" | "urbanisation" | "flux" | "impact" | "dependances";
+export type MapMode = "ecosysteme" | "urbanisation" | "flux" | "impact" | "dependances" | "liens";
 
 export interface AuditEntry {
   id: string;

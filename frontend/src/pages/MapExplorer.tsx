@@ -5,7 +5,7 @@ import "@xyflow/react/dist/style.css";
 import { uid, useStore } from "../model/store";
 import type { DB, Entity, EntityType, MapMode, SavedView } from "../model/types";
 import { CRIT_COLOR, RELATIONS, TYPES } from "../model/schema";
-import { allEdges, buildView, computeImpact, computeUpstream, viewToSkeleton, type GView } from "../model/graph";
+import { allEdges, buildView, computeImpact, computeUpstream, viewToSkeleton, type GView, type ViewParams } from "../model/graph";
 import { Badge, Btn, EntityLink, EntityPicker, Icon } from "../ui/kit";
 import { go } from "../ui/nav";
 import { activeAlternatives, bestExit, euro, monthlyCost, solTypeLabel } from "../model/solution";
@@ -18,6 +18,7 @@ const QUESTIONS: { id: MapMode; icon: string; q: string; ask: string; types: Ent
   { id: "impact", icon: "Zap", q: "Qu'est-ce qui s'arrête si un élément tombe en panne ?", ask: "Quel élément tombe en panne ou doit être arrêté ?", types: ["application", "infra", "site", "vendor"], title: "Si cet élément s'arrête" },
   { id: "dependances", icon: "Layers", q: "De quoi un service dépend-il ?", ask: "Quelle direction, quel département ou quelle solution ?", types: ["actor", "application"], title: "Ce dont il dépend" },
   { id: "ecosysteme", icon: "Orbit", q: "Avec quoi un élément est-il en relation ?", ask: "Quel élément voulez-vous situer ?", types: ["application", "infra", "data", "vendor", "site"], title: "Relations directes" },
+  { id: "liens", icon: "Share2", q: "Ce dont un outil a besoin et ce qu'il alimente", ask: "Quel outil ?", types: ["application", "infra", "data"], title: "Liens" },
   // « Par où passe une donnée » et « Outillage d'un processus » : retirés avec les flux et les processus (8 décembre)
 ];
 const ALL_LAYERS: EntityType[] = ["process", "application", "infra", "data", "actor", "site", "vendor", "risk"];
@@ -28,7 +29,13 @@ const DEFAULT_LAYERS: Record<MapMode, EntityType[]> = {
   flux: ["application", "infra"],
   impact: ["process", "application", "infra"],
   dependances: ["process", "application", "infra", "vendor"],
+  liens: ["application", "infra", "data", "vendor"],
 };
+const SENS: [NonNullable<ViewParams["sens"]>, string, string][] = [
+  ["up", "Ce dont il a besoin", "amont"],
+  ["down", "Ce qu'il alimente", "aval"],
+  ["both", "Les deux", ""],
+];
 /** Rouge : touché ou utilisé directement. Orange : indirectement, par un autre outil. */
 const DIRECT = "#EF3125";
 const INDIRECT = "#d97706";
@@ -132,6 +139,27 @@ function readingSentence(db: DB, mode: MapMode, view: GView, focus?: string, dat
       </>
     );
   }
+  if (mode === "liens" && e) {
+    const up = view.nodes.filter((n) => n.up).length;
+    const down = view.nodes.filter((n) => !n.up && n.id !== e.id).length;
+    if (!up && !down) return <>Aucun lien connu pour « {e.name} » dans ce sens. Les liens se renseignent dans l'onglet « Dépendances » de la fiche.</>;
+    return (
+      <>
+        {up > 0 && (
+          <>
+            « {e.name} » a besoin de <b>{plural(up, "élément")}</b>
+          </>
+        )}
+        {up > 0 && down > 0 ? " et " : ""}
+        {down > 0 && (
+          <>
+            {up > 0 ? "en alimente" : `« ${e.name} » alimente`} <b>{plural(down, "élément")}</b>
+          </>
+        )}
+        . Double-cliquez sur un élément pour afficher ses propres liens.
+      </>
+    );
+  }
   if (mode === "ecosysteme" && e) {
     const parts = [
       [count("process"), "processus ou activité", "processus ou activités"],
@@ -211,12 +239,13 @@ export default function MapExplorer({ params, onOpen }: { params: Record<string,
   useEffect(() => {
     if (!mode) return;
     setLayers(DEFAULT_LAYERS[mode]);
-    setDepth(mode === "impact" ? 6 : mode === "dependances" ? 3 : 1);
+    setDepth(mode === "impact" || mode === "liens" ? 6 : mode === "dependances" ? 3 : 1);
     setOnlyData(true);
   }, [mode]);
 
+  const sens = (["up", "down", "both"].includes(params.sens) ? params.sens : "both") as NonNullable<ViewParams["sens"]>;
   const ready = !!mode && (mode === "flux" ? !!dataId && !!db.entities[dataId] : !!focus && !!db.entities[focus]);
-  const view = useMemo(() => (ready ? buildView(db, { mode: mode!, focusId: focus, depth, layers, dataId, onlyData, starOnly: star }) : { nodes: [], edges: [] }), [db, ready, mode, focus, depth, layers, dataId, onlyData, star]);
+  const view = useMemo(() => (ready ? buildView(db, { mode: mode!, focusId: focus, depth, layers, dataId, onlyData, starOnly: star, sens }) : { nodes: [], edges: [] }), [db, ready, mode, focus, depth, layers, dataId, onlyData, star, sens]);
   const impact = useMemo(() => (ready && mode === "impact" && focus ? computeImpact(db, focus, depth) : null), [db, ready, mode, focus, depth]);
   const upstream = useMemo(() => (ready && mode === "dependances" && focus ? computeUpstream(db, focus, depth) : null), [db, ready, mode, focus, depth]);
   const sugg = useMemo(() => (mode && !ready ? suggestions(db, mode) : []), [db, mode, ready]);
@@ -237,7 +266,7 @@ export default function MapExplorer({ params, onOpen }: { params: Record<string,
         id: n.id,
         type: "ref",
         position: { x: n.x, y: n.y },
-        data: { e: n.e, dim: n.dim, level: mode === "impact" || mode === "dependances" ? n.level : undefined, up: mode === "dependances", focus: n.id === focus && mode !== "urbanisation", vertical: mode === "urbanisation" },
+        data: { e: n.e, dim: n.dim, level: mode === "impact" || mode === "dependances" || mode === "liens" ? n.level : undefined, up: mode === "dependances" || (mode === "liens" && n.up), focus: n.id === focus && mode !== "urbanisation", vertical: mode === "urbanisation" },
       })),
     ];
   }, [view, focus, mode]);
@@ -249,7 +278,7 @@ export default function MapExplorer({ params, onOpen }: { params: Record<string,
           id: e.id,
           source: e.from,
           target: e.to,
-          label: mode === "flux" || mode === "dependances" || e.kind === "flow" || e.kind === "next" ? e.label : undefined,
+          label: mode === "flux" || mode === "dependances" || mode === "liens" || e.kind === "flow" || e.kind === "next" ? e.label : undefined,
           type: "smoothstep",
           animated: mode === "impact" && e.kind.startsWith("impact"),
           style: { stroke: color, strokeWidth: e.highlight || e.kind === "flow" ? 2 : 1.2, strokeDasharray: e.dashed ? "5 4" : undefined, opacity: mode === "flux" && dataId && !e.highlight ? 0.35 : 1 },
@@ -265,7 +294,7 @@ export default function MapExplorer({ params, onOpen }: { params: Record<string,
   useEffect(() => setNodes(rfNodes), [rfNodes]);
   useEffect(() => setEdges(rfEdges), [rfEdges]);
 
-  const pick = (id?: string) => mode && go("carto", mode === "flux" ? { mode, data: id } : { mode, focus: id });
+  const pick = (id?: string) => mode && go("carto", mode === "flux" ? { mode, data: id } : mode === "liens" ? { mode, focus: id, sens } : { mode, focus: id });
   const subject = focus ? db.entities[focus] : dataId ? db.entities[dataId] : undefined;
   const title = question && subject ? `${question.title} – ${subject.name}` : question?.title || "";
 
@@ -384,6 +413,16 @@ export default function MapExplorer({ params, onOpen }: { params: Record<string,
           {question!.ask}
           <EntityPicker value={mode === "flux" ? dataId : focus} onChange={(id) => id && pick(id)} types={question!.types} />
         </label>
+        {mode === "liens" && (
+          <div className="sens" role="group" aria-label="Afficher">
+            <div className="group-t">Afficher</div>
+            {SENS.map(([k, t, hint]) => (
+              <button key={k} type="button" aria-pressed={sens === k} className={`sens-b ${sens === k ? "on" : ""}`} onClick={() => go("carto", { mode: "liens", focus: focus || "", sens: k })}>
+                {t} {hint && <span className="muted">({hint})</span>}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="reading">{readingSentence(db, mode, view, focus, dataId, impact)}</div>
 
         <div>
@@ -413,6 +452,17 @@ export default function MapExplorer({ params, onOpen }: { params: Record<string,
                 <li>
                   <span className="lg-line dashed" style={{ borderColor: INDIRECT }} /> dépendance indirecte (ex. la Comptabilité utilise Anael, alimenté par Gescom)
                 </li>
+              </>
+            )}
+            {mode === "liens" && (
+              <>
+                <li>
+                  <span className="lg-line" style={{ borderColor: DIRECT }} /> lien direct
+                </li>
+                <li>
+                  <span className="lg-line dashed" style={{ borderColor: INDIRECT }} /> lien indirect, par un autre outil
+                </li>
+                <li className="muted">À gauche, ce dont l'outil a besoin ; à droite, ce qu'il alimente.</li>
               </>
             )}
             {mode === "flux" && (
@@ -463,7 +513,7 @@ export default function MapExplorer({ params, onOpen }: { params: Record<string,
         {advanced && (
           <div className="adv">
             {mode === "ecosysteme" && focus && <EcoWhy focus={focus} onOpen={onOpen} />}
-            {(mode === "ecosysteme" || mode === "impact" || mode === "dependances") && (
+            {(mode === "ecosysteme" || mode === "impact" || mode === "dependances" || mode === "liens") && (
               <label>
                 {mode !== "ecosysteme" ? `Cascade : ${depth} étape${depth > 1 ? "s" : ""} au plus` : `Distance : ${depth === 1 ? "voisins directs" : depth + " niveaux"}`}
                 <input type="range" min={1} max={mode !== "ecosysteme" ? 8 : 3} value={depth} onChange={(e) => setDepth(Number(e.target.value))} />

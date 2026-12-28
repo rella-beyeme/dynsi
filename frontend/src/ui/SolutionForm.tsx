@@ -7,6 +7,7 @@ import { Btn, FieldInput, Hint, Icon, Modal, openEntity } from "./kit";
 import { fieldPatch, fieldValue } from "../model/fields";
 import { useMsg } from "../model/messages";
 import { MsgText } from "./MsgText";
+import { Links } from "./EntityPanel";
 
 // =====================================================================
 // Déclarer ou compléter une solution, étape par étape.
@@ -17,7 +18,7 @@ import { MsgText } from "./MsgText";
 // - « Compléter » rouvre à la première étape pas finie.
 // =====================================================================
 
-type Step = { label: string; short: string; groups?: string[]; keys?: string[]; rest?: boolean };
+type Step = { label: string; short: string; groups?: string[]; keys?: string[]; rest?: boolean; links?: boolean };
 /** Étapes (8 décembre) : l'essentiel, puis ce que Rémi demande en priorité (coût, solution de repli). Rien d'obligatoire sauf le nom. */
 export const SOLUTION_STEPS: Step[] = [
   { label: "L'essentiel", short: "L'essentiel", groups: ["L'essentiel"], keys: ["solutionType", "editor", "provider", "otherNames", "businessPurpose", "purchasedBy", "ownerService", "userServices", "allCompany", "status", "plannedGoLive", "hostedApps"] },
@@ -25,6 +26,8 @@ export const SOLUTION_STEPS: Step[] = [
   { label: "Coût et dépendance", short: "Coût, dépendance", groups: ["Coût", "Coût détaillé (DSI)", "Contrat", "Organisation"], keys: ["criticality"] },
   { label: "Solution de repli et marché", short: "Repli, marché", groups: ["Marché", "Dépendance"] },
   { label: "Hébergement et PRA", short: "Hébergement, PRA", groups: ["Hébergement & PRA", "Conservation des données"], keys: ["technology"] },
+  // Retour de Guilhem (23 décembre) : les dépendances dès la création, pour la DSI seulement
+  { label: "Dépendances", short: "Dépendances", links: true },
   { label: "Reprise", short: "Reprise", groups: ["Reprise"] },
   { label: "Sécurité, licences et liens", short: "Sécurité, liens", groups: ["Sécurité", "Cycle de vie", "Liens", "Licences et utilisateurs"], keys: ["parentSolution", "tags"], rest: true },
 ];
@@ -115,7 +118,8 @@ export function SolutionForm({ id, initial, initialName, start, onClose }: { id?
 
   const steps = useMemo(() => stepFields(db, declarant, f), [db.customFields, declarant, f]);
   // Une étape sans aucun champ pour ce rôle n'est pas proposée
-  const shown = SOLUTION_STEPS.map((s, i) => ({ ...s, i })).filter((s) => s.i === 0 || steps[s.i].length > 0);
+  const shown = SOLUTION_STEPS.map((s, i) => ({ ...s, i })).filter((s) => s.i === 0 || steps[s.i].length > 0 || (s.links && !declarant));
+  const linkCount = eid ? db.relations.filter((r) => r.from === eid || r.to === eid).length : 0;
   const pos = shown.findIndex((s) => s.i === step);
   const isLast = pos === shown.length - 1;
   // Déclarant : fin des étapes principales (l'essentiel et le coût), puis étapes facultatives
@@ -260,7 +264,7 @@ export function SolutionForm({ id, initial, initialName, start, onClose }: { id?
               <span className="wiz-n">{state === "done" ? <Icon name="Check" size={12} /> : k + 1}</span>
               <span className="wiz-l">
                 {shortLabel(s)}
-                <span className="wiz-s">{s.i === step ? "en cours" : !p.total ? "" : p.done === p.total ? "faite" : p.done ? `${p.done} sur ${p.total}` : "facultatif"}</span>
+                <span className="wiz-s">{s.i === step ? "en cours" : s.links ? (linkCount ? `${linkCount} lien${linkCount > 1 ? "s" : ""}` : "facultatif") : !p.total ? "" : p.done === p.total ? "faite" : p.done ? `${p.done} sur ${p.total}` : "facultatif"}</span>
               </span>
             </button>
             </React.Fragment>
@@ -349,7 +353,28 @@ export function SolutionForm({ id, initial, initialName, start, onClose }: { id?
             </fieldset>
           )
         )}
-        {step !== 0 && !cur.length && <p className="muted">Rien à renseigner ici pour votre rôle.</p>}
+        {SOLUTION_STEPS[step].links && eid && db.entities[eid] && (
+          <div className="stack">
+            {/* Texte simplifié le 28 décembre : dire clairement que l'étape est facultative */}
+            <div className="callout ok">
+              <Icon name="Info" />
+              <div>
+                <b>Étape facultative : vous pouvez la passer.</b> Si vous ne savez pas, cliquez simplement sur « Suivant ». La DSI complétera plus tard.
+              </div>
+            </div>
+            <p className="small">
+              <b>À quoi sert cette étape ?</b> À indiquer les autres outils, serveurs ou bases sans lesquels cet outil ne fonctionne pas. Par exemple : « Tableau ne marche pas sans
+              Snowflake ».
+            </p>
+            <ol className="small muted dep-howto">
+              <li>Ouvrez la liste « + Ajouter un lien… » et choisissez le type de lien.</li>
+              <li>Choisissez l'outil concerné, puis cliquez sur « Lier ». Le lien est enregistré tout de suite.</li>
+            </ol>
+            <Links e={db.entities[eid]} inForm />
+            <p className="muted small">Un serveur manque dans la liste ? Prévenez l'équipe infrastructure.</p>
+          </div>
+        )}
+        {step !== 0 && !cur.length && !SOLUTION_STEPS[step].links && <p className="muted">Rien à renseigner ici pour votre rôle.</p>}
       </div>
     </Modal>
   );

@@ -260,7 +260,7 @@ export const FIELDS: Record<EntityType, FieldDef[]> = {
   ],
   data: [
     // Bases de données : trois questions (8 décembre) ; les anciens champs restent en base, masqués
-    { key: "dbType", label: "Type de base", type: "select", options: ["HFSQL (WinDev)", "SQL Server", "Oracle", "PostgreSQL", "MySQL / MariaDB", "DB2 (AS400)", "Access", "Autre", "Je ne sais pas"], list: true, group: "Général" },
+    { key: "dbType", label: "Type de base", type: "select", options: ["HFSQL (WinDev)", "SQL Server", "Oracle", "PostgreSQL", "MySQL / MariaDB", "DB2 (AS400)", "Access", "Snowflake", "Autre", "Je ne sais pas"], list: true, group: "Général" },
     { key: "usedBy", label: "Solutions qui l'utilisent", type: "refs", refTypes: ["application"], list: true, group: "Général" },
     { key: "category", label: "Catégorie", type: "select", options: ["Personnelle", "Sensible (art. 9 / bancaire)", "Financière", "Commerciale", "Technique", "Opérationnelle"], group: "Général", hidden: true },
     { key: "classification", label: "Classification", type: "select", options: ["Public", "Interne", "Confidentiel", "Restreint"], group: "Général", hidden: true },

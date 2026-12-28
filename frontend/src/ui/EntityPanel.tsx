@@ -139,6 +139,12 @@ export function EntityPanel({ id, onClose, startEditing, docked }: { id: string;
           );
         })()}
         <span className="grow" />
+        {/* Retour de Guilhem (23 décembre) : la vue des liens en un clic */}
+        {!edit && LINK_TYPES.includes(e.type) && (
+          <Btn small icon="Share2" title="Ce dont il a besoin et ce qu'il alimente, sur la carte" onClick={() => (go("carto", { mode: "liens", focus: e.id, sens: "both" }), onClose())}>
+            Voir ses liens
+          </Btn>
+        )}
         {!edit && <MoreMenu e={e} onClose={onClose} onWatch={setWatchPrompt} />}
       </div>
       <Tabs<Tab>
@@ -156,6 +162,11 @@ export function EntityPanel({ id, onClose, startEditing, docked }: { id: string;
         {watchPrompt !== undefined && <WatchFallback e={e} prompt={watchPrompt} onClose={() => setWatchPrompt(undefined)} />}
         {tab === "fiche" && (edit ? <EditForm e={e} onDone={() => setEdit(false)} /> : <ReadFields e={e} />)}
         {tab === "liens" && <Links e={e} />}
+        {tab === "liens" && LINK_TYPES.includes(e.type) && (
+          <button className="link mt-s" onClick={() => (go("carto", { mode: "liens", focus: e.id, sens: "both" }), onClose())}>
+            Voir ces liens sur la carte →
+          </button>
+        )}
         {tab === "flux" && <Flows e={e} />}
         {tab === "conformite" && <Compliance e={e} />}
         {tab === "historique" && <History e={e} />}
@@ -572,7 +583,10 @@ function WatchFallback({ e, prompt, onClose }: { e: Entity; prompt: string; onCl
   );
 }
 
-function Links({ e }: { e: Entity }) {
+const LINK_TYPES: EntityType[] = ["application", "infra", "data"];
+
+/** inForm : affiché dans l'étape « Dépendances » du formulaire de création, où tout est facultatif (28 décembre) */
+export function Links({ e, inForm }: { e: Entity; inForm?: boolean }) {
   const db = useStore((s) => s.db);
   const add = useStore((s) => s.addRelation);
   const remove = useStore((s) => s.removeRelation);
@@ -608,7 +622,7 @@ function Links({ e }: { e: Entity }) {
   const risks = Object.values(db.entities).filter((x) => x.type === "risk" && (x.f.targets || []).includes(e.id));
   return (
     <div className="stack">
-      {writable && declarant && (
+      {writable && declarant && !inForm && (
         <p className="muted small">
           Un lien veut dire « l'un ne marche pas sans l'autre », quelle que soit la technique (API, fichier, saisie à la main…). Ne mettez que ceux que vous connaissez : la DSI
           complétera.
@@ -694,7 +708,12 @@ function Links({ e }: { e: Entity }) {
           </ul>
         </div>
       )}
-      {!groups.size && !parentChildren.length && !risks.length && <p className="muted">Aucun lien. Un objet isolé est souvent un objet oublié : reliez-le à un processus, un hébergement ou un responsable.</p>}
+      {!groups.size && !parentChildren.length && !risks.length &&
+        (inForm ? (
+          <p className="muted">Aucun lien pour l'instant. Ce n'est pas grave : vous pouvez passer à l'étape suivante.</p>
+        ) : (
+          <p className="muted">Aucun lien. Un objet isolé est souvent un objet oublié : reliez-le à un processus, un hébergement ou un responsable.</p>
+        ))}
     </div>
   );
 }

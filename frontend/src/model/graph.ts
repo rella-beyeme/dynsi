@@ -29,6 +29,8 @@ export interface GNode {
   lane?: string;
   dim?: boolean;
   level?: number; // distance (impact)
+  /** Liens : élément en amont de l'outil choisi */
+  up?: boolean;
 }
 
 export interface GView {
@@ -211,6 +213,8 @@ export interface ViewParams {
   onlyData?: boolean;
   /** Écosystème : n'afficher que les liens rayonnant depuis l'objet central */
   starOnly?: boolean;
+  /** Liens d'un outil : ce dont il a besoin (amont), ce qu'il alimente (aval) ou les deux (retour de Guilhem, 23 décembre) */
+  sens?: "up" | "down" | "both";
 }
 
 export function buildView(db: DB, p: ViewParams): GView {
@@ -317,7 +321,34 @@ export function buildView(db: DB, p: ViewParams): GView {
     for (const a of res.actors) if (ids.has(a.actor.id) && ids.has(a.on.id)) shown.push({ id: `ia-${a.actor.id}-${a.on.id}`, from: a.on.id, to: a.actor.id, kind: "notify", label: a.role, dashed: true });
   }
 
-  const nodes = [...ids].map((id) => ({ id, e: db.entities[id], x: 0, y: 0, w: NODE_W, h: NODE_H, level: levels.get(id), dim: levels.get(id) === -1 }));
+  const upIds = new Set<string>();
+  if (p.mode === "liens" && p.focusId && db.entities[p.focusId]) {
+    const sens = p.sens || "both";
+    ids.add(p.focusId);
+    levels.set(p.focusId, 0);
+    if (sens !== "down") {
+      // En amont : la flèche va de la dépendance vers l'outil qui en a besoin, pour lire de gauche à droite
+      const up = computeUpstream(db, p.focusId, p.depth || 6);
+      for (const [id, v] of up) {
+        if (id === p.focusId || db.entities[id].type === "actor" || !layerSet.has(db.entities[id].type)) continue;
+        ids.add(id);
+        upIds.add(id);
+        levels.set(id, v.level);
+      }
+      for (const [id, v] of up) if (v.via && upIds.has(id) && ids.has(v.via)) shown.push({ id: `lup-${id}`, from: id, to: v.via, kind: v.level <= 1 ? "dep-direct" : "dep-indirect", label: v.reason, highlight: v.level <= 1, dashed: v.level > 1 });
+    }
+    if (sens !== "up") {
+      const res = computeImpact(db, p.focusId, p.depth || 6);
+      for (const [id, v] of res.impacted) {
+        if (id === p.focusId || upIds.has(id) || !layerSet.has(db.entities[id].type)) continue;
+        ids.add(id);
+        levels.set(id, v.level);
+      }
+      for (const [id, v] of res.impacted) if (v.via && ids.has(id) && ids.has(v.via) && !upIds.has(id)) shown.push({ id: `ldown-${id}`, from: v.via, to: id, kind: v.level <= 1 ? "impact" : "impact-indirect", label: v.reason, highlight: v.level <= 1, dashed: v.level > 1 });
+    }
+  }
+
+  const nodes = [...ids].map((id) => ({ id, e: db.entities[id], x: 0, y: 0, w: NODE_W, h: NODE_H, level: levels.get(id), dim: levels.get(id) === -1, up: upIds.has(id) }));
   return autoLayout({ nodes, edges: dedupe(shown) }, p.mode === "impact" ? "LR" : "LR");
 }
 
